@@ -1,0 +1,36 @@
+#if DEBUG
+import Foundation
+
+/// Debug builds only: lets scripts drive the app without taps (screenshots, smoke runs).
+///   NORISH_DEV_SERVER / NORISH_DEV_EMAIL / NORISH_DEV_PASSWORD  sign in on launch
+///   NORISH_DEV_TAB      recipes | groceries | plan | search
+///   NORISH_DEV_RECIPE   a recipe name to open on the Recipes tab
+///   NORISH_DEV_COOK     1 to open that recipe's cook mode
+/// With simctl, pass them as SIMCTL_CHILD_<NAME>.
+enum DebugLaunch {
+    private static let env = ProcessInfo.processInfo.environment
+
+    static var tab: MainTabs.TabID? {
+        switch env["NORISH_DEV_TAB"] {
+        case "groceries": .groceries
+        case "plan": .plan
+        case "search": .search
+        case "recipes": .recipes
+        default: nil
+        }
+    }
+
+    static var recipeName: String? { env["NORISH_DEV_RECIPE"] }
+    static var cook: Bool { env["NORISH_DEV_COOK"] == "1" }
+
+    static func signInIfAsked(_ session: Session) async {
+        guard let text = env["NORISH_DEV_SERVER"], let server = ServerAddress.normalize(text),
+              let email = env["NORISH_DEV_EMAIL"], let password = env["NORISH_DEV_PASSWORD"],
+              session.server != server
+        else { return }
+        if let cookie = try? await AuthAPI(server: server).signIn(email: email, password: password) {
+            session.signIn(server: server, credential: .sessionCookie(cookie))
+        }
+    }
+}
+#endif

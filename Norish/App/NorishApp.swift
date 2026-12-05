@@ -1,0 +1,36 @@
+import SwiftUI
+
+@main
+struct NorishApp: App {
+    @State private var session = Session()
+
+    var body: some Scene {
+        WindowGroup {
+            RootView()
+                .environment(session)
+                #if DEBUG
+                .task { await DebugLaunch.signInIfAsked(session) }
+                #endif
+        }
+    }
+}
+
+struct RootView: View {
+    @Environment(Session.self) private var session
+
+    var body: some View {
+        Group {
+            switch session.state {
+            case .signedOut:
+                WelcomeView()
+                    .transition(.opacity)
+            case .signedIn(let server, let credential):
+                MainTabs(api: NorishAPI(client: TRPCClient(server: server, credential: credential)))
+                    // A new server or account starts every screen from scratch.
+                    .id(server)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.smooth, value: session.state)
+    }
+}

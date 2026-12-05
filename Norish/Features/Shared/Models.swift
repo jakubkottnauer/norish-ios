@@ -1,0 +1,168 @@
+import Foundation
+import Observation
+
+/// Where a screen's data stands: nothing yet, loaded, or failed with something to show.
+enum LoadState: Equatable {
+    case idle, loading, loaded, failed(String)
+}
+
+@Observable
+final class LibraryModel {
+    let api: NorishAPI
+    private(set) var recipes: [RecipeSummary] = []
+    private(set) var total = 0
+    private(set) var state = LoadState.idle
+    private var nextCursor: Int?
+    private var isLoadingMore = false
+
+    init(api: NorishAPI) { self.api = api }
+
+    func load() async {
+        if recipes.isEmpty { state = .loading }
+        do {
+            let page = try await api.recipes()
+            recipes = page.recipes
+            total = page.total
+            nextCursor = page.nextCursor
+            state = .loaded
+        } catch is CancellationError {
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Reads the next page once the last cards come into view.
+    func loadMore(after recipe: RecipeSummary) async {
+        guard let cursor = nextCursor, !isLoadingMore, recipe.id == recipes.last?.id else { return }
+        isLoadingMore = true
+        defer { isLoadingMore = false }
+        if let page = try? await api.recipes(cursor: cursor) {
+            recipes.append(contentsOf: page.recipes.filter { new in !recipes.contains { $0.id == new.id } })
+            nextCursor = page.nextCursor
+        }
+    }
+}
+
+@Observable
+final class GroceriesModel {
+    let api: NorishAPI
+    private(set) var items: [Grocery] = []
+    private(set) var recipeMap: [String: GroceryList.RecipeRef] = [:]
+    private(set) var stores: [Store] = []
+    private(set) var state = LoadState.idle
+
+    init(api: NorishAPI) { self.api = api }
+
+    var remainingCount: Int { items.lazy.filter { !$0.isDone }.count }
+    var open: [Grocery] { items.filter { !$0.isDone }.sorted { $0.sortOrder < $1.sortOrder } }
+    var done: [Grocery] { items.filter(\.isDone) }
+
+    func recipeName(for grocery: Grocery) -> String? {
+        grocery.recipeIngredientId.flatMap { recipeMap[$0]?.recipeName }
+    }
+
+    func load() async {
+        if items.isEmpty { state = .loading }
+        do {
+            async let list = api.groceries()
+            async let stores = api.stores()
+            let result = try await list
+            items = result.groceries
+            recipeMap = result.recipeMap
+            self.stores = (try? await stores) ?? []
+            state = .loaded
+        } catch is CancellationError {
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+
+    /// Ticks a line off at once and tells the server; a refusal or a stale row reads the list again.
+    func toggle(_ grocery: Grocery) async {
+        guard let index = items.firstIndex(where: { $0.id == grocery.id }) else { return }
+        items[index].isDone.toggle()
+        let done = items[index].isDone
+        do {
+            let result = try await api.setDone([grocery], done: done)
+            if result.stale == true {
+                await load()
+            } else if let index = items.firstIndex(where: { $0.id == grocery.id }) {
+                items[index].version += 1
+            }
+        } catch {
+            await load()
+        }
+    }
+
+    func delete(_ groceries: [Grocery]) async {
+        let ids = Set(groceries.map(\.id))
+        items.removeAll { ids.contains($0.id) }
+        do { _ = try await api.delete(groceries) } catch { await load() }
+    }
+
+    func clearDone() async {
+        await delete(done)
+    }
+
+    func add(_ text: String) async {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        do {
+            try await api.addGroceries([.init(name: trimmed)])
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+        await load()
+    }
+
+    /// Puts a recipe's ingredient lines (not its headings) on the list, scaled to the servings chosen.
+    func add(_ recipe: Recipe, scale: Double) async throws {
+        let lines = recipe.orderedIngredients.filter { $0.heading == nil }.map {
+            NorishAPI.NewGrocery(
+                name: $0.ingredientName,
+                unit: $0.unit?.isEmpty == false ? $0.unit : nil,
+                amount: $0.amount.map { $0 * scale },
+                recipeIngredientId: $0.id
+            )
+        }
+        try await api.addGroceries(lines)
+        await load()
+    }
+}
+
+@Observable
+final class PlanModel {
+    let api: NorishAPI
+    private(set) var items: [PlannedItem] = []
+    private(set) var state = LoadState.idle
+    private(set) var days: [Date] = []
+
+    init(api: NorishAPI) { self.api = api }
+
+    /// Tonight's dinner, else the next recipe planned today: what the tab bar's accessory offers.
+    var tonight: PlannedItem? {
+        let today = DayKey.string(.now)
+        let todays = items.filter { $0.date == today && $0.isRecipe }.sorted { $0.slot < $1.slot }
+        return todays.first { $0.slot == .dinner } ?? todays.last
+    }
+
+    func items(on day: Date) -> [PlannedItem] {
+        let key = DayKey.string(day)
+        return items.filter { $0.date == key }.sorted { ($0.slot, $0.sortOrder) < ($1.slot, $1.sortOrder) }
+    }
+
+    /// Today and the thirteen days after it.
+    func loadWeek() async {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: .now)
+        days = (0..<14).compactMap { calendar.date(byAdding: .day, value: $0, to: start) }
+        if items.isEmpty { state = .loading }
+        do {
+            items = try await api.plannedItems(from: days.first!, to: days.last!)
+            state = .loaded
+        } catch is CancellationError {
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+}
