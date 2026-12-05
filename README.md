@@ -85,9 +85,10 @@ You need a Mac with Xcode 27, an iPhone or iPad on iOS 26.1 or later, and a runn
 [Norish server](https://github.com/norish-recipes/norish) (v0.27 or later).
 
 1. Clone this repository and open `NorishIOS.xcodeproj`.
-2. Under **Signing & Capabilities**, choose your team for the `Norish`, `NorishShare` and `NorishWidgets`
-   targets. If Xcode says a bundle identifier is taken, change `dev.norish.ios` to something of your own in all
-   three, and the Keychain group to match.
+2. Put your Apple developer team ID in a local config file, which git ignores:
+   `cp Config/Local.xcconfig.example Config/Local.xcconfig` and edit it. Every target signs with it; leave the
+   targets' own Team setting in Xcode empty. If Xcode says a bundle identifier is taken, change `dev.norish.ios`
+   to something of your own in all three targets, and the Keychain group to match.
 3. Pick your iPhone and run. On first launch, enter your server's address and sign in.
 
 OIDC, GitHub and Google sign-in need no extra server setup: Norish already trusts the `norish://` callback that

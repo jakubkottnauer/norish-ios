@@ -1,0 +1,7 @@
+// Signing for every target. Your own team goes in Config/Local.xcconfig, which git ignores:
+//
+//     cp Config/Local.xcconfig.example Config/Local.xcconfig
+//
+// Without it the app still builds for the simulator. Leave the targets' own Team setting in
+// Xcode empty, or it overrides this one (and lands in project.pbxproj).
+#include? "Local.xcconfig"

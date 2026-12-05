@@ -6,3 +6,4 @@ xcuserdata/
 *.xcscmblueprint
 .swiftpm/
 scripts/.dev-tls/
+Config/Local.xcconfig

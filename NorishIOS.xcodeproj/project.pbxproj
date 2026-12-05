@@ -55,6 +55,7 @@
 		A10000000000000000000201 /* NorishTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NorishTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000301 /* NorishShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NorishShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000401 /* NorishWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NorishWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000030 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -131,8 +132,17 @@
 				A10000000000000000000024 /* Widgets */,
 				A10000000000000000000025 /* Activity */,
 				A10000000000000000000021 /* NorishTests */,
+				A10000000000000000000031 /* Config */,
 				A10000000000000000000003 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		A10000000000000000000031 /* Config */ = {
+			isa = PBXGroup;
+			children = (
+				A10000000000000000000030 /* Signing.xcconfig */,
+			);
+			path = Config;
 			sourceTree = "<group>";
 		};
 		A10000000000000000000003 /* Products */ = {
@@ -376,6 +386,7 @@
 /* Begin XCBuildConfiguration section */
 		A10000000000000000000051 /* Debug */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A10000000000000000000030 /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
@@ -408,6 +419,7 @@
 		};
 		A10000000000000000000052 /* Release */ = {
 			isa = XCBuildConfiguration;
+			baseConfigurationReference = A10000000000000000000030 /* Signing.xcconfig */;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = YES;
