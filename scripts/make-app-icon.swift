@@ -44,8 +44,10 @@ let variants = [
 
 func render(_ v: Variant) {
     let space = CGColorSpace(name: CGColorSpace.sRGB)!
+    // Every variant fills its background, and App Store Connect refuses an icon with an alpha
+    // channel, so the image has none.
     let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0,
-                        space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                        space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
     let full = CGRect(x: 0, y: 0, width: size, height: size)
 
     if let bg = v.background {

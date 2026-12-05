@@ -131,6 +131,18 @@ in to the local dev server and exercise recipes, the plan, the grocery mutations
 the server's keepalive (one test idles for 27 s) and a refused credential; they pass without doing anything when no
 server answers at `localhost:3000`.
 
+### Releasing to TestFlight
+
+1. Raise the build number (`CURRENT_PROJECT_VERSION`, the same in all three targets) for every upload, and
+   `MARKETING_VERSION` for a new version.
+2. In Xcode choose **Any iOS Device**, then **Product › Archive**. In the Organizer, **Distribute App ›
+   App Store Connect › Upload**.
+
+The app declares its export compliance (`ITSAppUsesNonExemptEncryption = NO`: it only uses HTTPS) and ships a
+privacy manifest (`Norish/PrivacyInfo.xcprivacy`: no tracking, no data collected, `UserDefaults` for its own
+settings). In App Store Connect's privacy questions, the answer is "Data Not Collected": everything the app sends
+goes to the user's own server.
+
 ### Layout
 
 ```
