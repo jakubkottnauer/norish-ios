@@ -1,4 +1,7 @@
+import AppIntents
+import CoreSpotlight
 import SwiftUI
+import WidgetKit
 
 /// The system tab bar: on iOS 26 it is Liquid Glass, shrinks while scrolling, and gives Search
 /// its own round button.
@@ -15,6 +18,7 @@ struct MainTabs: View {
     @State private var reminders: RemindersSync
     @State private var timers = TimerCenter()
     @State private var live: LiveSync?
+    private let route = AppRoute.shared
     @Environment(\.scenePhase) private var scenePhase
 
     init(api: NorishAPI) {
@@ -69,14 +73,38 @@ struct MainTabs: View {
         .environment(timers)
         .task { await plan.loadWeek() }
         .task { await groceries.load() }
+        #if DEBUG
+        .task {
+            if let minutes = DebugLaunch.timerMinutes {
+                timers.start(minutes: minutes, label: "Step 4", recipe: "Lemon garlic pasta")
+            }
+        }
+        #endif
         .onChange(of: groceries.items) { reminders.schedule() }
+        .onChange(of: library.recipes) { _, recipes in
+            RecipeSpotlight.index(recipes)
+            NorishShortcuts.updateAppShortcutParameters()
+        }
+        .onOpenURL { route.open($0) }
+        .onContinueUserActivity(CSSearchableItemActionType) { route.open($0) }
+        .onChange(of: route.tab, initial: true) { _, tab in
+            if let tab {
+                selection = tab
+                route.tab = nil
+            }
+        }
         // Live while the app is on screen; in the background the socket closes, and coming back
         // resumes each subscription where it left off.
         .onChange(of: scenePhase, initial: true) { _, phase in
             if phase == .active {
                 live?.start()
                 reminders.schedule()
-            } else if phase == .background { live?.stop() }
+                timers.markFinished()
+            } else if phase == .background {
+                live?.stop()
+                // The widgets show the list and the plan as the app last saw them.
+                WidgetCenter.shared.reloadAllTimelines()
+            }
         }
     }
 }

@@ -110,6 +110,12 @@ struct RecipesScreen: View {
                 RecipeDetailView(id: recipe.id, preview: recipe)
                     .navigationTransition(.zoom(sourceID: recipe.id, in: zoom))
             }
+            .onChange(of: AppRoute.shared.recipeId, initial: true) { _, id in
+                guard let id else { return }
+                path = NavigationPath()
+                path.append(RecipeLink(id: id))
+                AppRoute.shared.recipeId = nil
+            }
             .navigationDestination(for: RecipeLink.self) { link in
                 RecipeDetailView(id: link.id, preview: nil)
             }

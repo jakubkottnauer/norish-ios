@@ -1,3 +1,4 @@
+import ActivityKit
 import Observation
 import SwiftUI
 import UserNotifications
@@ -8,17 +9,55 @@ import UserNotifications
 final class TimerCenter {
     private(set) var timers: [CookTimer] = []
 
+    /// Timers outlive the app on the Lock Screen, so a relaunched app takes up the ones still shown.
+    init() {
+        timers = Activity<CookTimerAttributes>.activities.map { activity in
+            CookTimer(
+                id: activity.attributes.timerId, label: activity.attributes.label,
+                recipe: activity.attributes.recipe, ends: activity.content.state.ends
+            )
+        }
+        .sorted { $0.ends < $1.ends }
+    }
+
     /// `label` is short, for the pill ("Step 4"); `recipe` joins it in the notification.
     func start(minutes: Int, label: String, recipe: String? = nil) {
         let timer = CookTimer(label: label, recipe: recipe, ends: .now + Double(minutes * 60))
         timers.append(timer)
         Task { await notify(timer) }
+        showOnLockScreen(timer)
     }
 
     func stop(_ timer: CookTimer) {
         timers.removeAll { $0.id == timer.id }
+        Task {
+            for activity in Activity<CookTimerAttributes>.activities where activity.attributes.timerId == timer.id {
+                await activity.end(nil, dismissalPolicy: .immediate)
+            }
+        }
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [timer.id.uuidString])
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [timer.id.uuidString])
+    }
+
+    /// Redraws the activities of timers that ran out while the app was away as done.
+    func markFinished() {
+        Task {
+            for activity in Activity<CookTimerAttributes>.activities
+            where !activity.content.state.done && activity.content.state.ends <= .now {
+                var state = activity.content.state
+                state.done = true
+                await activity.update(ActivityContent(state: state, staleDate: nil))
+            }
+        }
+    }
+
+    /// Once the timer runs out the activity goes stale and says it is done, until the timer is
+    /// stopped in the app or the system takes it away.
+    private func showOnLockScreen(_ timer: CookTimer) {
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        let attributes = CookTimerAttributes(timerId: timer.id, label: timer.label, recipe: timer.recipe, started: .now)
+        let content = ActivityContent(state: CookTimerAttributes.ContentState(ends: timer.ends), staleDate: timer.ends)
+        _ = try? Activity.request(attributes: attributes, content: content)
     }
 
     private func notify(_ timer: CookTimer) async {
@@ -46,7 +85,7 @@ final class TimerNotificationDelegate: NSObject, UNUserNotificationCenterDelegat
 }
 
 struct CookTimer: Identifiable, Hashable {
-    let id = UUID()
+    var id = UUID()
     let label: String
     var recipe: String?
     let ends: Date

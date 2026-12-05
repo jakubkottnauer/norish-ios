@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		A10000000000000000000114 /* NorishShare.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000301 /* NorishShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		A10000000000000000000115 /* NorishWidgets.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A10000000000000000000401 /* NorishWidgets.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -25,6 +26,13 @@
 			remoteGlobalIDString = A10000000000000000000300;
 			remoteInfo = NorishShare;
 		};
+		A10000000000000000000014 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A10000000000000000000400;
+			remoteInfo = NorishWidgets;
+		};
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -35,6 +43,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				A10000000000000000000114 /* NorishShare.appex in Embed Foundation Extensions */,
+				A10000000000000000000115 /* NorishWidgets.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -45,6 +54,7 @@
 		A10000000000000000000101 /* Norish.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Norish.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000201 /* NorishTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = NorishTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000301 /* NorishShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NorishShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000401 /* NorishWidgets.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = NorishWidgets.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -66,6 +76,16 @@
 		A10000000000000000000023 /* Shared */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			path = Shared;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000024 /* Widgets */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Widgets;
+			sourceTree = "<group>";
+		};
+		A10000000000000000000025 /* Activity */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Activity;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -92,6 +112,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A10000000000000000000410 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -101,6 +128,8 @@
 				A10000000000000000000020 /* Norish */,
 				A10000000000000000000023 /* Shared */,
 				A10000000000000000000022 /* Share */,
+				A10000000000000000000024 /* Widgets */,
+				A10000000000000000000025 /* Activity */,
 				A10000000000000000000021 /* NorishTests */,
 				A10000000000000000000003 /* Products */,
 			);
@@ -112,6 +141,7 @@
 				A10000000000000000000101 /* Norish.app */,
 				A10000000000000000000201 /* NorishTests.xctest */,
 				A10000000000000000000301 /* NorishShare.appex */,
+				A10000000000000000000401 /* NorishWidgets.appex */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -132,10 +162,12 @@
 			);
 			dependencies = (
 				A10000000000000000000013 /* PBXTargetDependency */,
+				A10000000000000000000015 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A10000000000000000000020 /* Norish */,
 				A10000000000000000000023 /* Shared */,
+				A10000000000000000000025 /* Activity */,
 			);
 			name = Norish;
 			packageProductDependencies = (
@@ -190,6 +222,30 @@
 			productReference = A10000000000000000000301 /* NorishShare.appex */;
 			productType = "com.apple.product-type.app-extension";
 		};
+		A10000000000000000000400 /* NorishWidgets */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A10000000000000000000450 /* Build configuration list for PBXNativeTarget "NorishWidgets" */;
+			buildPhases = (
+				A10000000000000000000411 /* Sources */,
+				A10000000000000000000410 /* Frameworks */,
+				A10000000000000000000412 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A10000000000000000000023 /* Shared */,
+				A10000000000000000000024 /* Widgets */,
+				A10000000000000000000025 /* Activity */,
+			);
+			name = NorishWidgets;
+			packageProductDependencies = (
+			);
+			productName = NorishWidgets;
+			productReference = A10000000000000000000401 /* NorishWidgets.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -208,6 +264,9 @@
 						TestTargetID = A10000000000000000000100;
 					};
 					A10000000000000000000300 = {
+						CreatedOnToolsVersion = 27.2;
+					};
+					A10000000000000000000400 = {
 						CreatedOnToolsVersion = 27.2;
 					};
 				};
@@ -229,6 +288,7 @@
 				A10000000000000000000100 /* Norish */,
 				A10000000000000000000200 /* NorishTests */,
 				A10000000000000000000300 /* NorishShare */,
+				A10000000000000000000400 /* NorishWidgets */,
 			);
 		};
 /* End PBXProject section */
@@ -249,6 +309,13 @@
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 		A10000000000000000000312 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A10000000000000000000412 /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -279,6 +346,13 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		A10000000000000000000411 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -291,6 +365,11 @@
 			isa = PBXTargetDependency;
 			target = A10000000000000000000300 /* NorishShare */;
 			targetProxy = A10000000000000000000012 /* PBXContainerItemProxy */;
+		};
+		A10000000000000000000015 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A10000000000000000000400 /* NorishWidgets */;
+			targetProxy = A10000000000000000000014 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -491,6 +570,54 @@
 			};
 			name = Release;
 		};
+		A10000000000000000000451 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Config/NorishWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Widgets-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Norish;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.norish.ios.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		A10000000000000000000452 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = Config/NorishWidgets.entitlements;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = "Config/Widgets-Info.plist";
+				INFOPLIST_KEY_CFBundleDisplayName = Norish;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.norish.ios.widgets;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -526,6 +653,15 @@
 			buildConfigurations = (
 				A10000000000000000000351 /* Debug */,
 				A10000000000000000000352 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A10000000000000000000450 /* Build configuration list for PBXNativeTarget "NorishWidgets" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A10000000000000000000451 /* Debug */,
+				A10000000000000000000452 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

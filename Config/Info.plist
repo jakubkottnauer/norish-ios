@@ -12,6 +12,19 @@
 	<string>Norish uses the camera to photograph a recipe on paper and import it.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Norish keeps your grocery list and a list in Reminders the same, so Siri, your Apple Watch and the Reminders app can add to and tick off your groceries.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>dev.norish.ios</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>norish</string>
+			</array>
+		</dict>
+	</array>
+	<key>NSSupportsLiveActivities</key>
+	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Norish connects to your self-hosted Norish server on your local network.</string>
 </dict>

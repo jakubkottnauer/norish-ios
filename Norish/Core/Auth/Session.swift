@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WidgetKit
 
 /// Who is signed in to which server: the server and how the app proves itself (the session
 /// cookie, or an API key) live together in the Keychain, where the Share extension reads them too.
@@ -77,6 +78,8 @@ final class Session {
             Task.detached { try? await AuthAPI(server: server).signOut(cookie: cookie) }
         }
         SignInStore.clear()
+        RecipeSpotlight.clear()
+        WidgetCenter.shared.reloadAllTimelines()
         state = .signedOut
     }
 }
