@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import UIKit
 @testable import Norish
 
 /// Runs against the local dev server (scripts/dev-server.sh up && scripts/seed-recipes.py) and is
@@ -38,6 +39,21 @@ struct LiveServerTests {
         let recipe = try await api.recipe(id: page.recipes[0].id)
         #expect(!recipe.orderedIngredients.isEmpty)
         #expect(try await api.recipes(search: "curry").recipes.contains { $0.name == "Thai Green Curry" })
+    }
+
+    @Test func photoImportUploadIsAccepted() async throws {
+        guard await Self.available else { return }
+        let api = try await api()
+        let imports = RecipeImportAPI(client: api.client)
+        let image = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        }
+        let photo = try #require(RecipePhotos.jpeg(image))
+        // The server queues the photos whether or not its AI can read them; an id back means
+        // the multipart body was understood.
+        let recipeId = try await imports.start(photos: [photo])
+        #expect(UUID(uuidString: recipeId) != nil)
     }
 
     @Test func groceriesAddToggleAndDelete() async throws {

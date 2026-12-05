@@ -8,6 +8,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>Norish uses the camera to photograph a recipe on paper and import it.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Norish keeps your grocery list and a list in Reminders the same, so Siri, your Apple Watch and the Reminders app can add to and tick off your groceries.</string>
 	<key>NSLocalNetworkUsageDescription</key>

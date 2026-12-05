@@ -114,7 +114,7 @@ private struct ImportJobRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
+                    .lineLimit(2)
                 Text(detail)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -139,19 +139,27 @@ private struct ImportJobRow: View {
 
     private var title: String {
         switch job.state {
-        case .sending, .importing: String(localized: "Importing from \(job.site)")
+        case .sending, .importing: String(localized: "Importing from \(job.source.name)")
         case .done(_, let alreadyThere):
-            alreadyThere ? String(localized: "Already in your recipes") : String(localized: "Imported from \(job.site)")
-        case .failed: String(localized: "Couldn't import from \(job.site)")
+            alreadyThere ? String(localized: "Already in your recipes") : String(localized: "Imported from \(job.source.name)")
+        case .failed: String(localized: "Couldn't import from \(job.source.name)")
         }
     }
 
     private var detail: String {
         switch job.state {
         case .sending: String(localized: "Sending to your server…")
-        case .importing(let step): step.map(Self.describe) ?? String(localized: "Reading the page…")
-        case .done: job.url.absoluteString
+        case .importing(let step): step.map(Self.describe) ?? reading
+        case .done: job.source.detail ?? String(localized: "Added to your recipes")
         case .failed(let message): message
+        }
+    }
+
+    private var reading: String {
+        switch job.source {
+        case .page: String(localized: "Reading the page…")
+        case .photos: String(localized: "Reading your photos…")
+        case .text: String(localized: "Reading the recipe…")
         }
     }
 

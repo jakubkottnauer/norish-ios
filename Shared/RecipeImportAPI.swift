@@ -28,6 +28,44 @@ struct RecipeImportAPI: Sendable {
         return try await client.mutation("recipes.importFromUrl", input: Input(url: url))
     }
 
+    /// Queues pasted recipe text (plain text, JSON-LD or YAML). One paste can hold several recipes.
+    func start(text: String) async throws -> [String] {
+        struct Input: Encodable, Sendable { let text: String }
+        struct Output: Decodable, Sendable { let recipeIds: [String] }
+        return try await client.mutation("recipes.importFromPaste", input: Input(text: text), as: Output.self).recipeIds
+    }
+
+    /// Queues photos of a recipe (JPEG) for the server's AI to read. Answers the recipe's id.
+    func start(photos: [Data]) async throws -> String {
+        let files = photos.enumerated().map { index, data in
+            TRPCClient.FilePart(field: "file\(index)", filename: "photo-\(index + 1).jpg", mimeType: "image/jpeg", data: data)
+        }
+        return try await client.upload("recipes.importFromImages", files: files, as: String.self)
+    }
+
+    /// The recipes whose imports are still queued or running on the server, of every kind.
+    func pending() async throws -> Set<String> {
+        struct Pending: Decodable, Sendable { let recipeId: String }
+        return Set(try await client.query("recipes.getPending", as: [Pending].self).map(\.recipeId))
+    }
+
+    /// Whether a recipe exists yet; the photo and text imports have no status of their own.
+    func exists(_ recipeId: String) async throws -> Bool {
+        struct Input: Encodable, Sendable { let id: String }
+        do {
+            _ = try await client.query("recipes.get", input: Input(id: recipeId), as: Ignored.self)
+            return true
+        } catch APIError.server(let code, _, _) where code == "NOT_FOUND" {
+            return false
+        }
+    }
+
+    /// Whether the server has AI turned on, which reading photos needs.
+    func aiEnabled() async throws -> Bool {
+        struct Permissions: Decodable, Sendable { let isAIEnabled: Bool }
+        return try await client.query("permissions.get", as: Permissions.self).isAIEnabled
+    }
+
     /// Waits up to `wait` seconds on the server for the import to settle. It stays under the
     /// client's 30-second request timeout.
     func progress(of recipeId: String, wait: Int = 20) async throws -> Progress {

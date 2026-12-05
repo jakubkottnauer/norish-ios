@@ -85,6 +85,40 @@ struct TRPCClient: Sendable {
         return try await send(request)
     }
 
+    /// A file in a multipart mutation, the way the web client sends `FormData` (no superjson on the way in).
+    struct FilePart: Sendable {
+        let field: String
+        let filename: String
+        let mimeType: String
+        let data: Data
+    }
+
+    func upload<Output: Decodable>(
+        _ path: String,
+        files: [FilePart],
+        as _: Output.Type = Output.self
+    ) async throws -> Output {
+        let boundary = "norish-\(UUID().uuidString)"
+        var body = Data()
+        for file in files {
+            body.append(Data("--\(boundary)\r\n".utf8))
+            body.append(Data("Content-Disposition: form-data; name=\"\(file.field)\"; filename=\"\(file.filename)\"\r\n".utf8))
+            body.append(Data("Content-Type: \(file.mimeType)\r\n\r\n".utf8))
+            body.append(file.data)
+            body.append(Data("\r\n".utf8))
+        }
+        body.append(Data("--\(boundary)--\r\n".utf8))
+
+        var request = URLRequest(url: endpoint(path))
+        request.httpMethod = "POST"
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.setValue(UUID().uuidString, forHTTPHeaderField: "x-operation-id")
+        request.httpBody = body
+        // Photos take longer to send than a JSON body.
+        request.timeoutInterval = 120
+        return try await send(request)
+    }
+
     private func endpoint(_ path: String) -> URL {
         server.appending(path: "api/trpc").appending(path: path)
     }

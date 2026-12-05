@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 struct RecipesScreen: View {
@@ -6,6 +7,11 @@ struct RecipesScreen: View {
     @Namespace private var zoom
     @State private var showingSettings = false
     @State private var showingImport = false
+    @State private var showingPaste = false
+    @State private var showingPhotos = false
+    @State private var showingCamera = false
+    @State private var pickedPhotos: [PhotosPickerItem] = []
+    @Environment(ImportModel.self) private var imports
     @State private var path = NavigationPath()
     @AppStorage("recipeTileSize") private var tileSize = TileSize.large
 
@@ -68,8 +74,17 @@ struct RecipesScreen: View {
                     .accessibilityIdentifier("tile-size")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button("Import a recipe", systemImage: "plus") { showingImport = true }
-                        .accessibilityIdentifier("import")
+                    Menu("Import a recipe", systemImage: "plus") {
+                        Button("From a web page", systemImage: "link") { showingImport = true }
+                        Button("Paste text", systemImage: "doc.on.clipboard") { showingPaste = true }
+                        if imports.canReadPhotos {
+                            Button("From photos", systemImage: "photo.on.rectangle") { showingPhotos = true }
+                            if CameraPicker.isAvailable {
+                                Button("Take a photo", systemImage: "camera") { showingCamera = true }
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("import")
                 }
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 ToolbarItem(placement: .topBarTrailing) {
@@ -100,6 +115,26 @@ struct RecipesScreen: View {
             }
             .sheet(isPresented: $showingSettings) { SettingsView() }
             .sheet(isPresented: $showingImport) { ImportSheet() }
+            .sheet(isPresented: $showingPaste) { PasteImportSheet() }
+            .photosPicker(
+                isPresented: $showingPhotos, selection: $pickedPhotos,
+                maxSelectionCount: RecipePhotos.limit, matching: .images
+            )
+            .onChange(of: pickedPhotos) { _, items in
+                guard !items.isEmpty else { return }
+                pickedPhotos = []
+                Task {
+                    let photos = await RecipePhotos.load(items)
+                    if !photos.isEmpty { imports.start(.photos(photos)) }
+                }
+            }
+            .fullScreenCover(isPresented: $showingCamera) {
+                CameraPicker { image in
+                    if let photo = RecipePhotos.jpeg(image) { imports.start(.photos([photo])) }
+                }
+                .ignoresSafeArea()
+            }
+            .task { await imports.checkAI() }
         }
     }
 

@@ -10,10 +10,31 @@ import Observation
 final class ImportModel {
     struct Job: Identifiable, Equatable {
         let id = UUID()
-        let url: URL
+        let source: Source
         var state: State
+    }
 
-        var site: String { url.host()?.replacingOccurrences(of: "www.", with: "") ?? url.absoluteString }
+    /// What a recipe is imported from.
+    enum Source: Equatable {
+        case page(URL)
+        case photos([Data])
+        case text(String)
+
+        /// Short words for the job's row: a site's name, or what was sent.
+        var name: String {
+            switch self {
+            case .page(let url): url.host()?.replacingOccurrences(of: "www.", with: "") ?? url.absoluteString
+            case .photos(let photos): String(localized: "^[\(photos.count) photo](inflect: true)")
+            case .text: String(localized: "your text")
+            }
+        }
+
+        var detail: String? {
+            switch self {
+            case .page(let url): url.absoluteString
+            case .photos, .text: nil
+            }
+        }
     }
 
     enum State: Equatable {
@@ -32,8 +53,17 @@ final class ImportModel {
         self.library = library
     }
 
-    func start(_ url: URL) {
-        let job = Job(url: url, state: .sending)
+    /// Whether the server's AI is on: it reads photos and plain text. Unknown until `checkAI()`.
+    private(set) var canReadPhotos = false
+
+    func checkAI() async {
+        canReadPhotos = (try? await api.aiEnabled()) ?? false
+    }
+
+    func start(_ url: URL) { start(.page(url)) }
+
+    func start(_ source: Source) {
+        let job = Job(source: source, state: .sending)
         jobs.insert(job, at: 0)
         Task { await follow(job.id) }
     }
@@ -43,17 +73,62 @@ final class ImportModel {
     }
 
     private func follow(_ id: Job.ID) async {
-        guard let url = jobs.first(where: { $0.id == id })?.url else { return }
+        guard let source = jobs.first(where: { $0.id == id })?.source else { return }
         do {
-            let started = try await api.start(url: url.absoluteString)
-            if started.alreadyImported {
-                finish(id, recipeId: started.recipeId, alreadyThere: true)
-                return
+            switch source {
+            case .page(let url):
+                let started = try await api.start(url: url.absoluteString)
+                if started.alreadyImported {
+                    finish(id, recipeId: started.recipeId, alreadyThere: true)
+                    return
+                }
+                update(id, .importing(step: nil))
+                try await waitForImport(id, recipeId: started.recipeId)
+            case .photos(let photos):
+                let recipeId = try await api.start(photos: photos)
+                update(id, .importing(step: nil))
+                try await waitForQueued(id, recipeIds: [recipeId])
+            case .text(let text):
+                let recipeIds = try await api.start(text: text)
+                update(id, .importing(step: nil))
+                try await waitForQueued(id, recipeIds: recipeIds)
             }
-            update(id, .importing(step: nil))
-            try await waitForImport(id, recipeId: started.recipeId)
         } catch {
             update(id, .failed(error.localizedDescription))
+        }
+    }
+
+    /// Photo and text imports have no status of their own: they are pending on the server until
+    /// they end, and then the recipe either exists or the server could not make one.
+    private func waitForQueued(_ id: Job.ID, recipeIds: [String]) async throws {
+        guard let first = recipeIds.first else {
+            update(id, .failed(String(localized: "The server found no recipe in it.")))
+            return
+        }
+        var hiccups = 0
+        let deadline = Date.now.addingTimeInterval(15 * 60)
+        while Date.now < deadline, jobs.contains(where: { $0.id == id }) {
+            do {
+                let pending = try await api.pending()
+                hiccups = 0
+                if pending.isDisjoint(with: recipeIds) {
+                    if try await api.exists(first) {
+                        finish(id, recipeId: first, alreadyThere: false)
+                    } else if case .text = jobs.first(where: { $0.id == id })?.source, !canReadPhotos {
+                        update(id, .failed(String(localized: "Without AI, your server reads only recipe data (JSON-LD or YAML), not plain text.")))
+                    } else {
+                        update(id, .failed(String(localized: "The server couldn't read a recipe from it.")))
+                    }
+                    return
+                }
+                try await Task.sleep(for: .seconds(2))
+            } catch APIError.transport where hiccups < 5 {
+                hiccups += 1
+                try await Task.sleep(for: .seconds(2 * hiccups))
+            }
+        }
+        if jobs.contains(where: { $0.id == id }) {
+            update(id, .failed(String(localized: "Still importing on the server. It will show up in your recipes when it's done.")))
         }
     }
 
