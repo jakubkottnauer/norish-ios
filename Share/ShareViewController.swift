@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// "Norish" in the share sheet: imports the shared web page as a recipe.
+/// "Norish" in the share sheet: imports the shared web page, or photos of a recipe, as a recipe.
 ///
 /// It reads the server and credential the app saved in the shared Keychain item and queues the
 /// import itself, so sharing from Safari never has to leave Safari. The server does the rest in
@@ -31,14 +31,22 @@ final class ShareViewController: UIViewController {
 
 @Observable
 final class ShareModel {
+    /// What is being imported: a web page, or photos of a recipe for the server's AI to read.
+    enum Shared: Equatable {
+        case page(URL)
+        case photos([Data])
+    }
+
     enum State: Equatable {
         case reading
-        case noPage
+        case nothing
         case signedOut
-        case sending(URL)
-        case queued(URL)
-        case alreadyThere(URL)
-        case failed(URL, String)
+        /// Photos need the server's AI, and it is off.
+        case noAI
+        case sending(Shared)
+        case queued(Shared)
+        case alreadyThere(Shared)
+        case failed(Shared, String)
     }
 
     private(set) var state = State.reading
@@ -46,29 +54,47 @@ final class ShareModel {
     var cancel: () -> Void = {}
 
     func run(_ items: [NSExtensionItem]) async {
-        guard let url = await Self.webPage(in: items) else {
-            state = .noPage
-            return
+        // A page shared from a browser may carry a picture too; the page is the recipe.
+        if let url = await Self.webPage(in: items) {
+            await send(.page(url))
+        } else if case let files = await Self.imageFiles(in: items), !files.isEmpty {
+            let photos = await RecipePhotos.jpegs(files)
+            await send(photos.isEmpty ? nil : .photos(photos))
+        } else {
+            state = .nothing
         }
-        await send(url)
     }
 
-    func send(_ url: URL) async {
+    func send(_ shared: Shared?) async {
+        guard let shared else {
+            state = .nothing
+            return
+        }
         guard let signIn = SignInStore.load() else {
             state = .signedOut
             return
         }
-        state = .sending(url)
+        state = .sending(shared)
         let api = RecipeImportAPI(client: TRPCClient(server: signIn.server, credential: signIn.credential))
         do {
-            let started = try await api.start(url: url.absoluteString)
-            state = started.alreadyImported ? .alreadyThere(url) : .queued(url)
+            switch shared {
+            case .page(let url):
+                let started = try await api.start(url: url.absoluteString)
+                state = started.alreadyImported ? .alreadyThere(shared) : .queued(shared)
+            case .photos(let photos):
+                guard try await api.aiEnabled() else {
+                    state = .noAI
+                    return
+                }
+                _ = try await api.start(photos: photos)
+                state = .queued(shared)
+            }
             try? await Task.sleep(for: .seconds(1.6))
             finish()
         } catch APIError.unauthorized {
             state = .signedOut
         } catch {
-            state = .failed(url, error.localizedDescription)
+            state = .failed(shared, error.localizedDescription)
         }
     }
 
@@ -92,6 +118,20 @@ final class ShareModel {
             }
         }
         return nil
+    }
+
+    /// The shared images' files, as many as the server reads, in the order shared.
+    private static func imageFiles(in items: [NSExtensionItem]) async -> [Data] {
+        var files: [Data] = []
+        for provider in items.flatMap({ $0.attachments ?? [] })
+        where provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
+            guard files.count < RecipePhotos.limit else { break }
+            let data = await withCheckedContinuation { (continuation: CheckedContinuation<Data?, Never>) in
+                _ = provider.loadDataRepresentation(for: .image) { data, _ in continuation.resume(returning: data) }
+            }
+            if let data { files.append(data) }
+        }
+        return files
     }
 
     private static func load<T: _ObjectiveCBridgeable>(_ type: T.Type, from provider: NSItemProvider) async -> T?
@@ -125,8 +165,8 @@ struct ShareView: View {
                             .multilineTextAlignment(.center)
                     }
                 }
-                if let page {
-                    Label(page.host() ?? page.absoluteString, systemImage: "link")
+                if let shared {
+                    caption(shared)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -135,9 +175,9 @@ struct ShareView: View {
                         .glassEffect(.regular, in: .capsule)
                 }
                 Spacer(minLength: 0)
-                if case .failed(let url, _) = model.state {
+                if case .failed(let shared, _) = model.state {
                     Button {
-                        Task { await model.send(url) }
+                        Task { await model.send(shared) }
                     } label: {
                         Text("Try again").font(.headline).frame(maxWidth: .infinity).padding(.vertical, 6)
                     }
@@ -166,10 +206,21 @@ struct ShareView: View {
         .animation(.snappy, value: model.state)
     }
 
-    private var page: URL? {
+    private var shared: ShareModel.Shared? {
         switch model.state {
-        case .sending(let url), .queued(let url), .alreadyThere(let url), .failed(let url, _): url
+        case .sending(let shared), .queued(let shared), .alreadyThere(let shared), .failed(let shared, _): shared
         default: nil
+        }
+    }
+
+    private var isPhotos: Bool {
+        if case .photos = shared { true } else { false }
+    }
+
+    @ViewBuilder private func caption(_ shared: ShareModel.Shared) -> some View {
+        switch shared {
+        case .page(let url): Label(url.host() ?? url.absoluteString, systemImage: "link")
+        case .photos(let photos): Label("^[\(photos.count) photo](inflect: true)", systemImage: "photo.on.rectangle")
         }
     }
 
@@ -184,29 +235,35 @@ struct ShareView: View {
         switch model.state {
         case .reading, .sending: ProgressView().controlSize(.large)
         case .queued, .alreadyThere: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-        case .noPage: Image(systemName: "link.badge.plus").foregroundStyle(.secondary)
+        case .nothing: Image(systemName: "square.and.arrow.down").foregroundStyle(.secondary)
         case .signedOut: Image(systemName: "person.crop.circle.badge.exclamationmark").foregroundStyle(.orange)
+        case .noAI: Image(systemName: "text.viewfinder").foregroundStyle(.orange)
         case .failed: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
         }
     }
 
     private var title: LocalizedStringKey {
         switch model.state {
-        case .reading: "Reading the page…"
+        case .reading: "Getting it ready…"
         case .sending: "Sending to Norish…"
         case .queued: "Importing"
         case .alreadyThere: "Already in your recipes"
-        case .noPage: "Nothing to import"
+        case .nothing: "Nothing to import"
         case .signedOut: "Sign in to Norish first"
+        case .noAI: "Your server can't read photos"
         case .failed: "Couldn't import"
         }
     }
 
     private var detail: String? {
         switch model.state {
-        case .queued: String(localized: "Your server is reading the recipe. It will show up in Norish in a moment.")
-        case .noPage: String(localized: "Share a web page with a recipe on it.")
+        case .queued:
+            isPhotos
+                ? String(localized: "Your server is reading the photos. The recipe will show up in Norish when it's done.")
+                : String(localized: "Your server is reading the recipe. It will show up in Norish in a moment.")
+        case .nothing: String(localized: "Share a web page with a recipe on it, or photos of one.")
         case .signedOut: String(localized: "Open the Norish app and sign in to your server, then share again.")
+        case .noAI: String(localized: "Reading photos needs AI, which is off on your server. An administrator can turn it on in the web app's settings.")
         case .failed(_, let message): message
         default: nil
         }

@@ -31,7 +31,7 @@ The app is at parity with this upstream commit. Update it whenever a parity pass
 ### Coverage
 
 Covered: recipes (browse by category, favorites, filters, search, detail, import from URL, the Share
-extension, pasted text and photos (photos when the server's AI is on), unit conversion, notes, share links, ratings, timers, cook mode, editing (details, times, ingredients, steps, notes), nutrition per serving, cookbooks: browse, create, rename, delete, file recipes), meal plan
+extension (a web page, or photos of a recipe), pasted text, and photos picked or taken with the camera (photos when the server's AI is on), unit conversion, notes, share links, ratings, timers, cook mode, editing (details, times, ingredients, steps, notes), nutrition per serving, cookbooks: browse, create, rename, delete, file recipes), meal plan
 (read, add, move, remove, notes), groceries (list, add, edit, tick, tick all, delete, by store, repeating items, Reminders sync, adding a recipe with its pantry lines left off), pantry (keep, remove,
 suggestions from recipes, put on the list), household (members, join code, join, start, leave, remove,
 make admin), sign-in

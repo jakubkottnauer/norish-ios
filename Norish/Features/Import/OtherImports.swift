@@ -75,33 +75,14 @@ struct PasteImportSheet: View {
     }
 }
 
-/// Photos of a recipe — a cookbook page, a handwritten card — prepared for the server's AI.
-enum RecipePhotos {
-    /// The server reads at most this many at once.
-    static let limit = 10
-
-    /// JPEGs no larger than the server needs to read text, in the order picked.
+extension RecipePhotos {
+    /// The photos picked, as JPEGs in the order picked.
     static func load(_ items: [PhotosPickerItem]) async -> [Data] {
-        var photos: [Data] = []
+        var files: [Data] = []
         for item in items.prefix(limit) {
-            guard let data = try? await item.loadTransferable(type: Data.self),
-                  let image = UIImage(data: data),
-                  let jpeg = jpeg(image) else { continue }
-            photos.append(jpeg)
+            if let data = try? await item.loadTransferable(type: Data.self) { files.append(data) }
         }
-        return photos
-    }
-
-    static func jpeg(_ image: UIImage, longestSide: CGFloat = 2400) -> Data? {
-        let size = image.size
-        let scale = min(1, longestSide / max(size.width, size.height))
-        let target = CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        let resized = UIGraphicsImageRenderer(size: target, format: format).image { _ in
-            image.draw(in: CGRect(origin: .zero, size: target))
-        }
-        return resized.jpegData(compressionQuality: 0.8)
+        return await jpegs(files)
     }
 }
 

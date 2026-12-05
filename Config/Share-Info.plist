@@ -18,9 +18,12 @@
 		<string>$(PRODUCT_MODULE_NAME).ShareViewController</string>
 		<key>NSExtensionAttributes</key>
 		<dict>
-			<!-- A web page (Safari, Chrome, most apps' "Share link"), or text with a link in it. -->
+			<!-- A web page (Safari, Chrome, most apps' "Share link"), text with a link in it, or
+			     photos of a recipe (as many as the server reads at once). -->
 			<key>NSExtensionActivationRule</key>
 			<dict>
+				<key>NSExtensionActivationSupportsImageWithMaxCount</key>
+				<integer>10</integer>
 				<key>NSExtensionActivationSupportsWebURLWithMaxCount</key>
 				<integer>1</integer>
 				<key>NSExtensionActivationSupportsText</key>
