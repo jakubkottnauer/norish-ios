@@ -10,7 +10,7 @@ struct CookModeView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var index = 0
     @State private var showingIngredients = false
-    @State private var timers: [CookTimer] = []
+    @Environment(TimerCenter.self) private var timers
 
     private var steps: [CookStep] { CookStep.build(recipe.orderedSteps) }
 
@@ -51,16 +51,8 @@ struct CookModeView: View {
 
     private func controls(count: Int) -> some View {
         VStack(spacing: 12) {
-            if !timers.isEmpty {
-                GlassEffectContainer(spacing: 8) {
-                    HStack(spacing: 8) {
-                        ForEach(timers) { timer in
-                            TimerPill(timer: timer) { timers.removeAll { $0.id == timer.id } }
-                        }
-                    }
-                }
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-            }
+            TimerTray()
+                .padding(.horizontal, -20)
 
             GlassEffectContainer(spacing: 12) {
                 HStack(spacing: 12) {
@@ -103,11 +95,11 @@ struct CookModeView: View {
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 8)
-        .animation(.snappy, value: timers)
+        .animation(.snappy, value: timers.timers)
     }
 
     private func startTimer(minutes: Int, for step: CookStep) {
-        timers.append(CookTimer(label: String(localized: "Step \(step.number)"), ends: .now + Double(minutes * 60)))
+        timers.start(minutes: minutes, label: String(localized: "Step \(step.number)"), recipe: recipe.name)
     }
 }
 
@@ -184,46 +176,6 @@ enum StepDuration {
             if minutes > 0, minutes <= 24 * 60, !found.contains(minutes) { found.append(minutes) }
         }
         return found
-    }
-}
-
-struct CookTimer: Identifiable, Hashable {
-    let id = UUID()
-    let label: String
-    let ends: Date
-}
-
-private struct TimerPill: View {
-    let timer: CookTimer
-    let dismiss: () -> Void
-    @State private var rang = false
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
-            let remaining = max(0, timer.ends.timeIntervalSince(context.date))
-            Button(action: dismiss) {
-                HStack(spacing: 6) {
-                    Image(systemName: remaining == 0 ? "bell.and.waves.left.and.right.fill" : "timer")
-                        .symbolEffect(.wiggle, isActive: remaining == 0)
-                    Group {
-                        if remaining == 0 {
-                            Text("Done")
-                        } else {
-                            Text(timerInterval: context.date...timer.ends, countsDown: true)
-                        }
-                    }
-                    .monospacedDigit()
-                }
-                .font(.subheadline.weight(.semibold))
-                .padding(.horizontal, 14)
-                .padding(.vertical, 10)
-            }
-            .buttonStyle(.plain)
-            .glassEffect(remaining == 0 ? .regular.tint(.orange).interactive() : .regular.interactive(), in: .capsule)
-            .onChange(of: remaining == 0) { _, finished in if finished { rang = true } }
-            .accessibilityLabel("\(timer.label) timer")
-        }
-        .sensoryFeedback(.warning, trigger: rang)
     }
 }
 

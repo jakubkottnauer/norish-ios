@@ -6,10 +6,42 @@ enum LoadState: Equatable {
     case idle, loading, loaded, failed(String)
 }
 
+/// How the library is narrowed and ordered: a category, tags, a time and a rating limit.
+struct RecipeFilter: Equatable, Sendable {
+    enum Sort: String, CaseIterable, Identifiable, Sendable {
+        case dateDesc, dateAsc, titleAsc, titleDesc
+        var id: Self { self }
+        var label: LocalizedStringResource {
+            switch self {
+            case .dateDesc: "Newest first"
+            case .dateAsc: "Oldest first"
+            case .titleAsc: "A to Z"
+            case .titleDesc: "Z to A"
+            }
+        }
+    }
+
+    var category: String?
+    var tags: Set<String> = []
+    var sort = Sort.dateDesc
+    var maxMinutes: Int?
+    var minRating: Int?
+
+    /// Narrowing beyond the category, which the chips show by themselves.
+    var refinements: Int { tags.count + (maxMinutes == nil ? 0 : 1) + (minRating == nil ? 0 : 1) }
+    var isNarrowed: Bool { category != nil || refinements > 0 }
+}
+
 @Observable
 final class LibraryModel {
     let api: NorishAPI
     private(set) var recipes: [RecipeSummary] = []
+    /// What to browse by, from the server.
+    private(set) var categories: [NorishAPI.Discover.Category] = []
+    private(set) var popularTags: [String] = []
+    var filter = RecipeFilter() {
+        didSet { if filter != oldValue { Task { await load() } } }
+    }
     private(set) var total = 0
     private(set) var state = LoadState.idle
     private var nextCursor: Int?
@@ -24,8 +56,15 @@ final class LibraryModel {
 
     func load() async {
         if recipes.isEmpty { state = .loading }
+        let filter = self.filter
+        if let discover = try? await api.discover() {
+            categories = discover.categories
+            popularTags = discover.tags
+        }
         do {
-            let page = try await api.recipes()
+            let page = try await api.recipes(filter: filter)
+            // A newer filter is loading its own page.
+            guard filter == self.filter else { return }
             recipes = page.recipes
             total = page.total
             nextCursor = page.nextCursor
@@ -41,7 +80,7 @@ final class LibraryModel {
         guard let cursor = nextCursor, !isLoadingMore, recipe.id == recipes.last?.id else { return }
         isLoadingMore = true
         defer { isLoadingMore = false }
-        if let page = try? await api.recipes(cursor: cursor) {
+        if let page = try? await api.recipes(filter: filter, cursor: cursor) {
             recipes.append(contentsOf: page.recipes.filter { new in !recipes.contains { $0.id == new.id } })
             nextCursor = page.nextCursor
         }

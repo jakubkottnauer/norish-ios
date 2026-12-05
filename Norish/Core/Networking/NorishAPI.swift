@@ -10,14 +10,113 @@ struct NorishAPI: Sendable {
         var cursor: Int?
         var limit: Int?
         var search: String?
+        var categories: [String]?
+        var tags: [String]?
+        var filterMode: String?
+        var sortMode: String?
+        var minRating: Int?
+        var maxCookingTime: Int?
     }
 
-    func recipes(search: String? = nil, cursor: Int? = nil, limit: Int = 40) async throws -> RecipePage {
+    func recipes(
+        search: String? = nil, filter: RecipeFilter = RecipeFilter(), cursor: Int? = nil, limit: Int = 40
+    ) async throws -> RecipePage {
         let search = search?.trimmingCharacters(in: .whitespaces)
         return try await client.query(
             "recipes.list",
-            input: RecipeListInput(cursor: cursor, limit: limit, search: search?.isEmpty == false ? search : nil)
+            input: RecipeListInput(
+                cursor: cursor, limit: limit, search: search?.isEmpty == false ? search : nil,
+                categories: filter.category.map { [$0] },
+                tags: filter.tags.isEmpty ? nil : filter.tags.sorted(),
+                // Tags narrow: a recipe has every one picked.
+                filterMode: filter.tags.count > 1 ? "AND" : nil,
+                sortMode: filter.sort.rawValue,
+                minRating: filter.minRating,
+                maxCookingTime: filter.maxMinutes
+            )
         )
+    }
+
+    /// What browsing offers: the categories in use, each with a photo, and the most used tags.
+    struct Discover: Decodable, Sendable {
+        struct Category: Decodable, Hashable, Sendable {
+            let name: String
+            let image: String?
+        }
+        let categories: [Category]
+        let tags: [String]
+    }
+
+    func discover() async throws -> Discover {
+        try await client.query("library.discover")
+    }
+
+    /// Switches the recipe's measurements; the server answers at once and converts in the background.
+    func convert(_ recipe: Recipe, to system: MeasurementSystem) async throws {
+        struct Input: Encodable, Sendable { let recipeId: String; let targetSystem: String; let version: Int }
+        _ = try await client.mutation(
+            "recipes.convertMeasurements",
+            input: Input(recipeId: recipe.id, targetSystem: system.rawValue, version: recipe.version),
+            as: Ignored.self
+        )
+    }
+
+    struct UpdateResult: Decodable, Sendable {
+        let stale: Bool
+        let version: Int?
+    }
+
+    func setNotes(_ notes: String?, of recipe: Recipe) async throws -> UpdateResult {
+        struct Data: Encodable, Sendable {
+            let notes: String?
+            func encode(to encoder: Encoder) throws {
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(notes, forKey: .notes)  // null clears the note
+            }
+            enum CodingKeys: String, CodingKey { case notes }
+        }
+        struct Input: Encodable, Sendable { let id: String; let version: Int; let data: Data }
+        return try await client.mutation(
+            "recipes.update", input: Input(id: recipe.id, version: recipe.version, data: Data(notes: notes))
+        )
+    }
+
+    // MARK: Share links
+
+    func shareLinks(of recipeId: String) async throws -> [RecipeShare] {
+        struct Input: Encodable, Sendable { let recipeId: String }
+        return try await client.query("recipes.shareList", input: Input(recipeId: recipeId))
+    }
+
+    /// Makes a link anyone can open without an account. The server keeps only a hash of its
+    /// token, so this is the one moment the address can be read.
+    func createShareLink(for recipeId: String, lasting: RecipeShare.Lifetime) async throws -> URL {
+        struct Input: Encodable, Sendable { let recipeId: String; let expiresIn: String }
+        struct Created: Decodable, Sendable { let url: String }
+        let created: Created = try await client.mutation(
+            "recipes.shareCreate", input: Input(recipeId: recipeId, expiresIn: lasting.rawValue)
+        )
+        guard let url = URL(string: created.url, relativeTo: client.server)?.absoluteURL else {
+            throw APIError.transport(String(localized: "The server sent an unusable link."))
+        }
+        return url
+    }
+
+    func revoke(_ share: RecipeShare) async throws {
+        try await shareMutation("recipes.shareRevoke", share)
+    }
+
+    func reactivate(_ share: RecipeShare) async throws {
+        try await shareMutation("recipes.shareReactivate", share)
+    }
+
+    func delete(_ share: RecipeShare) async throws {
+        try await shareMutation("recipes.shareDelete", share)
+    }
+
+    private func shareMutation(_ path: String, _ share: RecipeShare) async throws {
+        struct Input: Encodable, Sendable { let id: String; let version: Int }
+        _ = try await client.mutation(path, input: Input(id: share.id, version: share.version), as: Ignored.self)
     }
 
     func recipe(id: String) async throws -> Recipe {

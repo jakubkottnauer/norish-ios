@@ -1,8 +1,13 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct NorishApp: App {
     @State private var session = Session()
+
+    init() {
+        UNUserNotificationCenter.current().delegate = TimerNotificationDelegate.shared
+    }
 
     var body: some Scene {
         WindowGroup {

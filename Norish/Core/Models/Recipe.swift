@@ -58,6 +58,62 @@ struct Recipe: Decodable, Identifiable, Hashable, Sendable {
     let images: [RecipeImage]
     let author: Author?
     let version: Int
+    var categories: [String] = []
+    var videos: [RecipeVideo] = []
+    /// Where the recipe comes from, in the words of whoever added it ("Grandma's, from her 1972 notebook").
+    var provenanceNote: String?
+    var originCountryName: String?
+    var originRegion: String?
+
+    enum CodingKeys: String, CodingKey {
+        case id, name, description, url, servings, prepMinutes, cookMinutes, totalMinutes, notes, systemUsed
+        case calories, fat, carbs, protein, recipeIngredients, steps, tags, images, author, version
+        case categories, videos, provenanceNote, originCountryName, originRegion
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        description = try c.decodeIfPresent(String.self, forKey: .description)
+        url = try c.decodeIfPresent(String.self, forKey: .url)
+        servings = try c.decodeIfPresent(Int.self, forKey: .servings)
+        prepMinutes = try c.decodeIfPresent(Int.self, forKey: .prepMinutes)
+        cookMinutes = try c.decodeIfPresent(Int.self, forKey: .cookMinutes)
+        totalMinutes = try c.decodeIfPresent(Int.self, forKey: .totalMinutes)
+        notes = try c.decodeIfPresent(String.self, forKey: .notes)
+        systemUsed = try c.decodeIfPresent(MeasurementSystem.self, forKey: .systemUsed)
+        calories = try c.decodeIfPresent(Int.self, forKey: .calories)
+        fat = try c.decodeIfPresent(String.self, forKey: .fat)
+        carbs = try c.decodeIfPresent(String.self, forKey: .carbs)
+        protein = try c.decodeIfPresent(String.self, forKey: .protein)
+        recipeIngredients = try c.decode([RecipeIngredient].self, forKey: .recipeIngredients)
+        steps = try c.decode([Step].self, forKey: .steps)
+        tags = try c.decode([Tag].self, forKey: .tags)
+        images = try c.decode([RecipeImage].self, forKey: .images)
+        author = try c.decodeIfPresent(Author.self, forKey: .author)
+        version = try c.decode(Int.self, forKey: .version)
+        categories = try c.decodeIfPresent([String].self, forKey: .categories) ?? []
+        videos = try c.decodeIfPresent([RecipeVideo].self, forKey: .videos) ?? []
+        provenanceNote = try c.decodeIfPresent(String.self, forKey: .provenanceNote)
+        originCountryName = try c.decodeIfPresent(String.self, forKey: .originCountryName)
+        originRegion = try c.decodeIfPresent(String.self, forKey: .originRegion)
+    }
+
+    /// The source page, when the recipe came from one.
+    var sourceURL: URL? {
+        guard let url = url.flatMap(URL.init(string:)), url.scheme?.hasPrefix("http") == true else { return nil }
+        return url
+    }
+
+    /// Videos to watch: the recipe's own, and its source page when that is a video (a recipe imported from YouTube).
+    var watchable: [RecipeVideo] {
+        var list = videos.sorted { $0.order < $1.order }
+        if let source = sourceURL, VideoLink.isVideoSite(source), !list.contains(where: { $0.video == source.absoluteString }) {
+            list.insert(RecipeVideo(id: nil, video: source.absoluteString, thumbnail: nil, duration: nil, order: -1), at: 0)
+        }
+        return list
+    }
 
     var minutes: Int? { totalMinutes ?? RecipeSummary.sum(prepMinutes, cookMinutes) }
 
@@ -125,4 +181,70 @@ enum HeadingLine {
         guard trimmed.first == "#" else { return nil }
         return String(trimmed.drop { $0 == "#" }).trimmingCharacters(in: .whitespacesAndNewlines)
     }
+}
+
+struct RecipeVideo: Decodable, Hashable, Sendable {
+    let id: String?
+    let video: String
+    let thumbnail: String?
+    let duration: Double?
+    let order: Double
+}
+
+/// What a video address points at: a page on a video site (opened in its app or Safari), or a
+/// file on the server (played in the app).
+enum VideoLink {
+    static let sites = ["youtube.com", "youtu.be", "vimeo.com", "tiktok.com", "instagram.com", "facebook.com"]
+
+    static func isVideoSite(_ url: URL) -> Bool {
+        guard let host = url.host()?.lowercased() else { return false }
+        return sites.contains { host == $0 || host.hasSuffix(".\($0)") }
+    }
+
+    /// The YouTube video id in a watch, short, shorts or embed link.
+    static func youTubeID(_ url: URL) -> String? {
+        guard let host = url.host()?.lowercased() else { return nil }
+        if host.hasSuffix("youtu.be") { return url.pathComponents.dropFirst().first }
+        guard host.hasSuffix("youtube.com") else { return nil }
+        if let v = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "v" })?.value {
+            return v
+        }
+        let parts = url.pathComponents
+        if let index = parts.firstIndex(where: { ["shorts", "embed", "live"].contains($0) }), index + 1 < parts.count {
+            return parts[index + 1]
+        }
+        return nil
+    }
+
+    /// YouTube's own still for a video.
+    static func thumbnail(_ url: URL) -> URL? {
+        youTubeID(url).flatMap { URL(string: "https://i.ytimg.com/vi/\($0)/hqdefault.jpg") }
+    }
+}
+
+/// A link that shows one recipe to anyone who has it, no account needed.
+struct RecipeShare: Decodable, Identifiable, Hashable, Sendable {
+    enum Lifetime: String, CaseIterable, Identifiable, Sendable {
+        case day = "1day", week = "1week", month = "1month", year = "1year", forever
+
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .day: String(localized: "1 day")
+            case .week: String(localized: "1 week")
+            case .month: String(localized: "1 month")
+            case .year: String(localized: "1 year")
+            case .forever: String(localized: "Forever")
+            }
+        }
+    }
+
+    enum Status: String, Decodable, Sendable { case active, expired, revoked }
+
+    let id: String
+    let version: Int
+    let status: Status
+    let createdAt: Date
+    let expiresAt: Date?
+    let lastAccessedAt: Date?
 }

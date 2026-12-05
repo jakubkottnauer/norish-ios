@@ -12,6 +12,7 @@ struct MainTabs: View {
     @State private var chrome = ChromeState()
     @State private var imports: ImportModel
     @State private var reminders: RemindersSync
+    @State private var timers = TimerCenter()
     @State private var live: LiveSync?
     @Environment(\.scenePhase) private var scenePhase
 
@@ -61,6 +62,7 @@ struct MainTabs: View {
         .environment(chrome)
         .environment(imports)
         .environment(reminders)
+        .environment(timers)
         .task { await plan.loadWeek() }
         .task { await groceries.load() }
         .onChange(of: groceries.items) { reminders.schedule() }

@@ -18,6 +18,7 @@ struct RecipesScreen: View {
         NavigationStack(path: $path) {
             ScrollView {
                 ImportJobsList { path.append(RecipeLink(id: $0)) }
+                CategoryChips()
                 switch library.state {
                 case .failed(let message) where library.recipes.isEmpty:
                     ContentUnavailableView {
@@ -29,6 +30,16 @@ struct RecipesScreen: View {
                             .buttonStyle(.glass)
                     }
                     .padding(.top, 80)
+                case .loaded where library.recipes.isEmpty && library.filter.isNarrowed:
+                    ContentUnavailableView {
+                        Label("No recipes match", systemImage: "line.3.horizontal.decrease.circle")
+                    } description: {
+                        Text("Nothing in your library fits these filters.")
+                    } actions: {
+                        Button("Show all recipes") { library.filter = RecipeFilter(sort: library.filter.sort) }
+                            .buttonStyle(.glass)
+                    }
+                    .padding(.top, 60)
                 case .loaded where library.recipes.isEmpty:
                     ContentUnavailableView(
                         "No recipes yet",
@@ -43,6 +54,9 @@ struct RecipesScreen: View {
             .navigationTitle("Recipes")
             .tabRoot()
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    FilterMenu()
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("Tile size", systemImage: tileSize.symbol) {
                         Picker("Tile size", selection: $tileSize.animation(.snappy)) {
@@ -107,6 +121,124 @@ struct RecipesScreen: View {
         }
         .padding(.horizontal, 16)
         .padding(.bottom, 24)
+    }
+}
+
+/// The categories in use, as a row of glass chips over the grid: one tap shows only that category.
+private struct CategoryChips: View {
+    @Environment(LibraryModel.self) private var library
+    @Environment(Session.self) private var session
+
+    var body: some View {
+        if !library.categories.isEmpty {
+            ScrollView(.horizontal) {
+                GlassEffectContainer(spacing: 8) {
+                    HStack(spacing: 8) {
+                        chip(nil, title: String(localized: "All"), image: nil)
+                        ForEach(library.categories, id: \.name) { category in
+                            chip(category.name, title: category.name, image: category.image)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 4)
+                }
+            }
+            .scrollIndicators(.hidden)
+            .padding(.bottom, 14)
+        }
+    }
+
+    private func chip(_ category: String?, title: String, image: String?) -> some View {
+        let selected = library.filter.category == category
+        return Button {
+            withAnimation(.snappy) { library.filter.category = category }
+        } label: {
+            HStack(spacing: 7) {
+                if let url = session.server.flatMap({ ServerAddress.resolve(image, against: $0) }) {
+                    RemoteImage(url: url) { Color.secondary.opacity(0.2) }
+                        .frame(width: 24, height: 24)
+                        .clipShape(.circle)
+                }
+                Text(title)
+                    .font(.subheadline.weight(selected ? .semibold : .medium))
+            }
+            .padding(.leading, image == nil ? 14 : 5)
+            .padding(.trailing, 14)
+            .padding(.vertical, 6)
+            .foregroundStyle(selected ? Color.white : Color.primary)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(selected ? .regular.tint(.accentColor).interactive() : .regular.interactive(), in: .capsule)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("category-\(category ?? "all")")
+    }
+}
+
+/// Sort, cooking time, rating and tags, in one toolbar menu.
+private struct FilterMenu: View {
+    @Environment(LibraryModel.self) private var library
+
+    var body: some View {
+        @Bindable var library = library
+        Menu {
+            Picker("Sort", selection: $library.filter.sort) {
+                ForEach(RecipeFilter.Sort.allCases) { Text($0.label).tag($0) }
+            }
+            Menu {
+                Picker("Ready in", selection: $library.filter.maxMinutes) {
+                    Text("Any time").tag(Int?.none)
+                    ForEach([15, 30, 45, 60, 90], id: \.self) { minutes in
+                        Text("Under \(DurationFormat.minutes(minutes))").tag(Int?.some(minutes))
+                    }
+                }
+            } label: {
+                Label("Ready in", systemImage: "clock")
+                Text(library.filter.maxMinutes.map { String(localized: "Under \(DurationFormat.minutes($0))") }
+                     ?? String(localized: "Any time"))
+            }
+            Menu {
+                Picker("Rating", selection: $library.filter.minRating) {
+                    Text("Any rating").tag(Int?.none)
+                    ForEach([3, 4, 5], id: \.self) { stars in
+                        Text(stars == 5 ? String(localized: "5 stars") : String(localized: "\(stars)+ stars"))
+                            .tag(Int?.some(stars))
+                    }
+                }
+            } label: {
+                Label("Rating", systemImage: "star")
+                Text(library.filter.minRating.map { String(localized: "\($0)+ stars") } ?? String(localized: "Any rating"))
+            }
+            if !library.popularTags.isEmpty {
+                Menu {
+                    ForEach(library.popularTags, id: \.self) { tag in
+                        Toggle(tag.capitalized, isOn: Binding(
+                            get: { library.filter.tags.contains(tag) },
+                            set: { on in
+                                if on { library.filter.tags.insert(tag) } else { library.filter.tags.remove(tag) }
+                            }
+                        ))
+                    }
+                } label: {
+                    Label("Tags", systemImage: "tag")
+                    if !library.filter.tags.isEmpty {
+                        Text(library.filter.tags.sorted().map(\.capitalized).formatted(.list(type: .and)))
+                    }
+                }
+                .menuActionDismissBehavior(.disabled)
+            }
+            if library.filter.refinements > 0 {
+                Divider()
+                Button("Clear filters", systemImage: "xmark.circle", role: .destructive) {
+                    library.filter.tags = []
+                    library.filter.maxMinutes = nil
+                    library.filter.minRating = nil
+                }
+            }
+        } label: {
+            Label("Filter", systemImage: library.filter.refinements > 0
+                  ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease")
+        }
+        .accessibilityIdentifier("filter")
     }
 }
 

@@ -1,3 +1,4 @@
+import AVKit
 import SwiftUI
 
 struct RecipeDetailView: View {
@@ -6,9 +7,12 @@ struct RecipeDetailView: View {
     let preview: RecipeSummary?
 
     @Environment(Session.self) private var session
+    @State private var sharing = false
     @Environment(GroceriesModel.self) private var groceries
     @Environment(ChromeState.self) private var chrome
     @Environment(LibraryModel.self) private var library
+    @Environment(TimerCenter.self) private var timers
+    @Environment(\.openURL) private var openURL
     @State private var recipe: Recipe?
     @State private var error: String?
     @State private var servings: Int?
@@ -16,6 +20,10 @@ struct RecipeDetailView: View {
     @State private var cooking = false
     @State private var addedToGroceries = false
     @State private var chromeToken = UUID()
+    @State private var editingNote = false
+    @State private var converting = false
+    @State private var problem: String?
+    @State private var playing: PlayingVideo?
 
     private var name: String { recipe?.name ?? preview?.name ?? "" }
     private var baseServings: Int { max(recipe?.servings ?? preview?.servings ?? 1, 1) }
@@ -45,6 +53,17 @@ struct RecipeDetailView: View {
             if let recipe { CookModeView(recipe: recipe, scale: scale) }
         }
         .sensoryFeedback(.success, trigger: addedToGroceries)
+        .sheet(isPresented: $editingNote) {
+            if let recipe { NoteSheet(recipe: recipe) { await load() } }
+        }
+        .sheet(item: $playing) { video in
+            ServerVideoPlayer(url: video.url, headers: session.credential?.headers ?? [:])
+        }
+        .alert("Couldn't change the recipe", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(problem ?? "")
+        }
     }
 
     // MARK: Hero
@@ -83,26 +102,22 @@ struct RecipeDetailView: View {
             }
             facts
                 .padding(.top, 4)
+            if let recipe { links(recipe) }
         }
 
         if let recipe {
+            if !recipe.watchable.isEmpty {
+                videos(recipe)
+                    .padding(.top, 28)
+            }
             ingredients(recipe)
                 .padding(.top, 32)
             steps(recipe)
                 .padding(.top, 36)
-            if let notes = recipe.notes, !notes.isEmpty {
-                section("Notes") {
-                    Text(notes).font(.body)
-                }
+            notes(recipe)
                 .padding(.top, 36)
-            }
-            if let source = recipe.url.flatMap(URL.init(string:)) {
-                Link(destination: source) {
-                    Label(source.host() ?? source.absoluteString, systemImage: "safari")
-                        .font(.callout)
-                }
-                .padding(.top, 28)
-            }
+            about(recipe)
+                .padding(.top, 36)
         } else if let error {
             ContentUnavailableView {
                 Label("Couldn't open this recipe", systemImage: "exclamationmark.triangle")
@@ -135,6 +150,78 @@ struct RecipeDetailView: View {
                 ))
             }
         }
+    }
+
+    /// The source page and the video, one tap from the top of the recipe.
+    @ViewBuilder
+    private func links(_ recipe: Recipe) -> some View {
+        let video = recipe.watchable.first
+        if recipe.sourceURL != nil || video != nil {
+            GlassEffectContainer(spacing: 10) {
+                HStack(spacing: 10) {
+                    if let source = recipe.sourceURL, !VideoLink.isVideoSite(source) {
+                        Button { openURL(source) } label: {
+                            Label(Self.site(source), systemImage: "safari")
+                                .lineLimit(1)
+                        }
+                        .accessibilityLabel("Open the source page, \(Self.site(source))")
+                        .accessibilityIdentifier("source")
+                    }
+                    if let video {
+                        Button { watch(video) } label: {
+                            Label(videoTitle(video), systemImage: "play.rectangle.fill")
+                                .lineLimit(1)
+                        }
+                        .accessibilityIdentifier("watch")
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+                .buttonStyle(.glass)
+            }
+            .padding(.top, 2)
+        }
+    }
+
+    private func videoTitle(_ video: RecipeVideo) -> String {
+        guard let url = videoURL(video), VideoLink.isVideoSite(url) else { return String(localized: "Watch video") }
+        return String(localized: "Watch on \(Self.site(url).components(separatedBy: ".").first?.capitalized ?? Self.site(url))")
+    }
+
+    private func videos(_ recipe: Recipe) -> some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 12) {
+                ForEach(recipe.watchable, id: \.video) { video in
+                    Button { watch(video) } label: {
+                        VideoThumbnail(still: still(of: video), duration: video.duration)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(videoTitle(video))
+                }
+            }
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+    }
+
+    private func videoURL(_ video: RecipeVideo) -> URL? {
+        session.server.flatMap { ServerAddress.resolve(video.video, against: $0) } ?? URL(string: video.video)
+    }
+
+    private func still(of video: RecipeVideo) -> URL? {
+        if let thumbnail = video.thumbnail, let url = session.server.flatMap({ ServerAddress.resolve(thumbnail, against: $0) }) {
+            return url
+        }
+        return videoURL(video).flatMap(VideoLink.thumbnail)
+    }
+
+    /// A video site's page opens in its app (or Safari); a file on the server plays here.
+    private func watch(_ video: RecipeVideo) {
+        guard let url = videoURL(video) else { return }
+        if VideoLink.isVideoSite(url) { openURL(url) } else { playing = PlayingVideo(url: url) }
+    }
+
+    static func site(_ url: URL) -> String {
+        (url.host() ?? url.absoluteString).replacingOccurrences(of: "www.", with: "")
     }
 
     private func ingredients(_ recipe: Recipe) -> some View {
@@ -176,8 +263,81 @@ struct RecipeDetailView: View {
                             SectionHeading(title)
                         }
                         ForEach(Array(group.rows.enumerated()), id: \.offset) { offset, step in
-                            StepRow(number: firstNumbers[group.id] + offset, text: step.step)
+                            let number = firstNumbers[group.id] + offset
+                            StepRow(number: number, text: step.step,
+                                    timerLabel: String(localized: "Step \(number)"), recipe: recipe.name)
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The household's note on the recipe, written in place.
+    private func notes(_ recipe: Recipe) -> some View {
+        let note = recipe.notes?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return section("Notes") {
+            if note.isEmpty {
+                Button { editingNote = true } label: {
+                    Label("Add a note", systemImage: "square.and.pencil")
+                        .font(.subheadline.weight(.semibold))
+                }
+                .buttonStyle(.glass)
+                .accessibilityIdentifier("add-note")
+            } else {
+                Button { editingNote = true } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        Text(note)
+                            .font(.body)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .multilineTextAlignment(.leading)
+                        Image(systemName: "pencil")
+                            .foregroundStyle(.tint)
+                    }
+                    .padding(16)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .glassEffect(.regular, in: .rect(cornerRadius: 20))
+                .accessibilityHint("Edits the note")
+            }
+        }
+    }
+
+    /// Who put the recipe in Norish, and where it comes from.
+    @ViewBuilder
+    private func about(_ recipe: Recipe) -> some View {
+        let origin = [recipe.originRegion, recipe.originCountryName].compactMap { $0?.isEmpty == false ? $0 : nil }
+        if recipe.author != nil || recipe.sourceURL != nil || recipe.provenanceNote?.isEmpty == false || !origin.isEmpty {
+            section("About this recipe") {
+                VStack(alignment: .leading, spacing: 14) {
+                    if let author = recipe.author {
+                        HStack(spacing: 12) {
+                            RemoteImage(url: session.server.flatMap { ServerAddress.resolve(author.image, against: $0) }) {
+                                Image(systemName: "person.crop.circle.fill")
+                                    .resizable()
+                                    .foregroundStyle(.secondary)
+                            }
+                            .frame(width: 36, height: 36)
+                            .clipShape(.circle)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("Added to Norish by").font(.caption).foregroundStyle(.secondary)
+                                Text(author.name ?? String(localized: "Someone in your household")).font(.subheadline.weight(.semibold))
+                            }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                    if let source = recipe.sourceURL {
+                        Button { openURL(source) } label: {
+                            AboutRow(symbol: "safari", title: "Originally from", value: Self.site(source), link: true)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    if !origin.isEmpty {
+                        AboutRow(symbol: "globe.europe.africa", title: "Origin", value: origin.joined(separator: ", "))
+                    }
+                    if let note = recipe.provenanceNote, !note.isEmpty {
+                        AboutRow(symbol: "quote.opening", title: "Provenance", value: note)
                     }
                 }
             }
@@ -209,14 +369,86 @@ struct RecipeDetailView: View {
             .disabled(recipe == nil)
             .accessibilityLabel("Add ingredients to groceries")
         }
-        if let url = recipe?.url.flatMap(URL.init(string:)) {
-            ToolbarItem(placement: .topBarTrailing) {
-                ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }
+        if let recipe {
+            ToolbarItem(placement: .topBarTrailing) { moreMenu(recipe) }
+        }
+    }
+
+    private func moreMenu(_ recipe: Recipe) -> some View {
+        Menu {
+            Picker(selection: Binding(
+                get: { recipe.systemUsed ?? .metric },
+                set: { system in Task { await convert(recipe, to: system) } }
+            )) {
+                Label("Metric", systemImage: "scalemass").tag(MeasurementSystem.metric)
+                Label("US", systemImage: "cup.and.saucer").tag(MeasurementSystem.us)
+            } label: {
+                Label("Units", systemImage: "ruler")
             }
+            .pickerStyle(.menu)
+            Button(recipe.notes?.isEmpty == false ? "Edit note" : "Add a note", systemImage: "square.and.pencil") {
+                editingNote = true
+            }
+            Menu {
+                ForEach([1, 3, 5, 10, 15, 20, 30, 45, 60], id: \.self) { minutes in
+                    Button(DurationFormat.minutes(minutes)) {
+                        timers.start(minutes: minutes, label: String(localized: "Timer"), recipe: recipe.name)
+                    }
+                }
+            } label: {
+                Label("Start a timer", systemImage: "timer")
+            }
+            Divider()
+            Button("Share with friends", systemImage: "square.and.arrow.up") { sharing = true }
+                .accessibilityIdentifier("recipe-share")
+            if let source = recipe.sourceURL {
+                Button("Open source page", systemImage: "safari") { openURL(source) }
+                ShareLink(item: source) { Label("Share original page", systemImage: "link") }
+            }
+        } label: {
+            if converting {
+                ProgressView()
+            } else {
+                Image(systemName: "ellipsis")
+            }
+        }
+        .accessibilityLabel("More")
+        .accessibilityIdentifier("recipe-more")
+        .sheet(isPresented: $sharing) { ShareRecipeSheet(recipe: recipe) }
+    }
+
+    /// Switches the household's copy of the recipe to metric or US measurements. The server works
+    /// it out in the background, so the recipe is read again until it shows the new system.
+    private func convert(_ recipe: Recipe, to system: MeasurementSystem) async {
+        guard system != recipe.systemUsed, let api = session.api else { return }
+        converting = true
+        defer { converting = false }
+        do {
+            try await api.convert(recipe, to: system)
+            for _ in 0..<20 {
+                try await Task.sleep(for: .milliseconds(500))
+                let fresh = try await api.recipe(id: recipe.id)
+                if fresh.systemUsed == system {
+                    self.recipe = fresh
+                    return
+                }
+            }
+            problem = String(localized: "Your server is still converting this recipe. Pull to refresh in a moment.")
+        } catch is CancellationError {
+        } catch {
+            problem = error.localizedDescription
         }
     }
 
     private var cookButton: some View {
+        VStack(spacing: 10) {
+            TimerTray()
+            startCooking
+        }
+        .animation(.snappy, value: timers.timers)
+    }
+
+    private var startCooking: some View {
         Button {
             cooking = true
         } label: {
@@ -256,6 +488,8 @@ struct FactChip: View {
     var body: some View {
         Label(text, systemImage: symbol)
             .font(.subheadline.weight(.medium))
+            .lineLimit(1)
+            .fixedSize()
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
             .glassEffect(.regular, in: .capsule)
@@ -349,6 +583,8 @@ struct IngredientRow: View {
 struct StepRow: View {
     let number: Int
     let text: String
+    var timerLabel: String?
+    var recipe: String?
 
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
@@ -356,11 +592,183 @@ struct StepRow: View {
                 .font(.system(.headline, design: .rounded).monospacedDigit())
                 .frame(width: 32, height: 32)
                 .glassEffect(.regular.tint(.accentColor.opacity(0.35)), in: .circle)
-            Text(text)
-                .font(.body)
-                .lineSpacing(3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 5)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(text)
+                    .font(.body)
+                    .lineSpacing(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                // "Simmer for 10 minutes" is a tap from a timer.
+                if let timerLabel {
+                    let durations = StepDuration.find(in: text)
+                    if !durations.isEmpty {
+                        HStack(spacing: 8) {
+                            ForEach(durations, id: \.self) { TimerButton(minutes: $0, label: timerLabel, recipe: recipe) }
+                        }
+                        .controlSize(.small)
+                    }
+                }
+            }
+            .padding(.top, 5)
+        }
+    }
+}
+
+/// Plays a video stored on the server, which serves it only to someone signed in, so the
+/// request carries the same credential the app's own requests do.
+private struct ServerVideoPlayer: View {
+    let url: URL
+    let headers: [String: String]
+    @State private var player: AVPlayer?
+
+    var body: some View {
+        VideoPlayer(player: player)
+            .ignoresSafeArea()
+            .presentationDragIndicator(.visible)
+            .onAppear {
+                let asset = AVURLAsset(url: url, options: ["AVURLAssetHTTPHeaderFieldsKey": headers])
+                let player = AVPlayer(playerItem: AVPlayerItem(asset: asset))
+                self.player = player
+                player.play()
+            }
+            .onDisappear { player?.pause() }
+    }
+}
+
+private struct PlayingVideo: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
+private struct AboutRow: View {
+    let symbol: String
+    let title: LocalizedStringKey
+    let value: String
+    var link = false
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Image(systemName: symbol)
+                .foregroundStyle(.secondary)
+                .frame(width: 36)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.caption).foregroundStyle(.secondary)
+                Text(value)
+                    .font(.subheadline)
+                    .foregroundStyle(link ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                    .multilineTextAlignment(.leading)
+            }
+            Spacer(minLength: 0)
+            if link { Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.tertiary) }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct VideoThumbnail: View {
+    let still: URL?
+    let duration: Double?
+
+    var body: some View {
+        RemoteImage(url: still) {
+            LinearGradient(colors: [.gray.opacity(0.4), .gray.opacity(0.2)], startPoint: .top, endPoint: .bottom)
+        }
+        .frame(width: 220, height: 124)
+        .clipShape(.rect(cornerRadius: 18))
+        .overlay {
+            Image(systemName: "play.fill")
+                .font(.title2)
+                .foregroundStyle(.white)
+                .frame(width: 52, height: 52)
+                .glassEffect(.regular.tint(.black.opacity(0.25)), in: .circle)
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if let duration, duration > 0 {
+                Text(Duration.seconds(duration).formatted(.time(pattern: duration >= 3600 ? .hourMinuteSecond : .minuteSecond)))
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(.black.opacity(0.55), in: .capsule)
+                    .padding(8)
+            }
+        }
+    }
+}
+
+/// The recipe's note, edited in a sheet and saved for the household.
+private struct NoteSheet: View {
+    let recipe: Recipe
+    let saved: () async -> Void
+    @Environment(Session.self) private var session
+    @Environment(\.dismiss) private var dismiss
+    @State private var text: String
+    @State private var saving = false
+    @State private var error: String?
+    @FocusState private var focused: Bool
+
+    init(recipe: Recipe, saved: @escaping () async -> Void) {
+        self.recipe = recipe
+        self.saved = saved
+        _text = State(initialValue: recipe.notes ?? "")
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                TextEditor(text: $text)
+                    .focused($focused)
+                    .scrollContentBackground(.hidden)
+                    .padding(12)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 20))
+                    .accessibilityIdentifier("note-text")
+                if let error {
+                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.footnote)
+                }
+                Text("Everyone in your household sees this note.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(20)
+            .navigationTitle(recipe.notes?.isEmpty == false ? "Edit note" : "Add a note")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", systemImage: "xmark", role: .cancel) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if saving {
+                        ProgressView()
+                    } else {
+                        Button("Save", systemImage: "checkmark", role: .confirm) { Task { await save() } }
+                            .disabled(text == (recipe.notes ?? ""))
+                            .accessibilityIdentifier("note-save")
+                    }
+                }
+            }
+            .task {
+                try? await Task.sleep(for: .milliseconds(450))
+                focused = true
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func save() async {
+        guard let api = session.api else { return }
+        saving = true
+        defer { saving = false }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let result = try await api.setNotes(trimmed.isEmpty ? nil : trimmed, of: recipe)
+            if result.stale {
+                error = String(localized: "Someone changed this recipe just now. Close this and try again.")
+                await saved()
+                return
+            }
+            await saved()
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }
