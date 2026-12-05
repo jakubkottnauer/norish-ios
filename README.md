@@ -15,6 +15,9 @@ design, and it uses the same API as Norish's web app.
   &nbsp;&nbsp;
   <img src="docs/screenshots/groceries.png" width="280" alt="The household grocery list">
 </p>
+<p align="center">
+  <img src="docs/screenshots/ipad-recipe.png" width="600" alt="On iPad, a recipe's ingredients sit beside its method">
+</p>
 
 ## Why a native app
 
@@ -27,6 +30,9 @@ design, and it uses the same API as Norish's web app.
 - **No telemetry.** There are no analytics, no crash reporters, no ads and no third-party dependencies at all.
   The app talks to your Norish server and nothing else, apart from fetching YouTube thumbnails for recipes that
   link a video. Your sign-in is stored in the iOS Keychain.
+- **Made for iPad too**, and for the open iPhone Duo. On a big screen it uses the space: a sidebar with your
+  cookbooks and pantry, recipes laid out like a cookbook spread with the ingredients beside the method, cook mode
+  with the ingredients always in view, and the week's plan in columns you can drag meals between.
 - **Sign in the way your server does**, including single sign-on (see below).
 
 ## Features
@@ -75,7 +81,7 @@ Some things stay in Norish's web app: admin settings, the ingredient catalogue a
 
 ## Building it
 
-You need a Mac with Xcode 27, an iPhone on iOS 26.1 or later, and a running
+You need a Mac with Xcode 27, an iPhone or iPad on iOS 26.1 or later, and a running
 [Norish server](https://github.com/norish-recipes/norish) (v0.27 or later).
 
 1. Clone this repository and open `NorishIOS.xcodeproj`.

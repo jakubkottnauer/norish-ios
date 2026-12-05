@@ -3,7 +3,7 @@ import Foundation
 
 /// Debug builds only: lets scripts drive the app without taps (screenshots, smoke runs).
 ///   NORISH_DEV_SERVER / NORISH_DEV_EMAIL / NORISH_DEV_PASSWORD  sign in on launch
-///   NORISH_DEV_TAB      recipes | groceries | plan | search
+///   NORISH_DEV_TAB      recipes | groceries | plan | search (on iPad also cookbooks | pantry)
 ///   NORISH_DEV_RECIPE   a recipe name to open on the Recipes tab
 ///   NORISH_DEV_COOK     1 to open that recipe's cook mode
 ///   NORISH_DEV_TIMER    minutes for a kitchen timer started on launch
@@ -18,6 +18,8 @@ enum DebugLaunch {
         case "plan": .plan
         case "search": .search
         case "recipes": .recipes
+        case "cookbooks": .cookbooks
+        case "pantry": .pantry
         default: nil
         }
     }

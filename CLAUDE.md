@@ -37,6 +37,10 @@ suggestions from recipes, put on the list), household (members, join code, join,
 make admin), sign-in
 (password, API key, OIDC/OAuth providers).
 
+iPad and the open iPhone Duo: a sidebar (Cookbooks and Pantry are sidebar-only tabs), a two-column recipe page
+and cook mode from 720 points wide, the plan's days in columns, and lists kept to a readable width
+(`readableWidth()`). Layouts follow the width they are given, not the device.
+
 iOS-only, with no web counterpart: cook timers as Live Activities (Lock Screen, Dynamic Island),
 widgets (today's meals, groceries to buy), App Shortcuts / Siri (add to groceries, today's meals,
 open a recipe, the groceries or the plan), recipes in Spotlight, `norish://` links (`recipe/<id>`,
@@ -53,7 +57,9 @@ Deliberately left to the web: admin settings, the ingredient catalogue, CalDAV s
 - Tests: the same with `test` instead of `build`. The test run shuts the simulator down;
   `SKIP_BUILD=1 scripts/screenshot.sh <out.png> [tab] [recipe name]` boots, reinstalls signed in
   and launches it again.
-- Debug launch: `SIMCTL_CHILD_NORISH_DEV_TAB` (recipes, groceries, plan, search),
+- iPad: `DEVICE="iPad Pro 13-inch (M5)" scripts/screenshot.sh …` (also `iPad mini (A17 Pro)`, the narrowest
+  two-column width). The iPhone Duo simulator needs the iOS 27.1 runtime.
+- Debug launch: `SIMCTL_CHILD_NORISH_DEV_TAB` (recipes, groceries, plan, search, and on iPad cookbooks, pantry),
   `SIMCTL_CHILD_NORISH_DEV_RECIPE` (a recipe name) and `SIMCTL_CHILD_NORISH_DEV_TIMER` (minutes:
   starts a cook timer, so its Live Activity shows) with `xcrun simctl launch`.
 - Targets: `Norish` (the app), `NorishShare` (Share extension, `Share/`), `NorishWidgets` (widgets

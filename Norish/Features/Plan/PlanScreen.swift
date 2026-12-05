@@ -7,13 +7,19 @@ struct PlanScreen: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 12) {
                     if case .failed(let message) = plan.state {
                         Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
                     }
                     if let problem = plan.problem {
                         Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
                     }
+                }
+                .padding(.horizontal, 16)
+                // One column on a phone; where there's room the days sit side by side, so a meal
+                // drags straight onto another day.
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 32, alignment: .top)],
+                          alignment: .leading, spacing: 26) {
                     ForEach(plan.days, id: \.self) { day in
                         DaySection(day: day, items: plan.items(on: day))
                     }

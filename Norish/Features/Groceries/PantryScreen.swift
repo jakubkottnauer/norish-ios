@@ -71,6 +71,7 @@ struct PantryScreen: View {
                 }
             }
         }
+        .readableWidth()
         .navigationTitle("Pantry")
         .animation(.snappy, value: pantry.items)
         .overlay { if pantry.state == .loading { ProgressView() } }
@@ -132,6 +133,7 @@ struct PantryScreen: View {
         .padding(.vertical, 14)
         .glassEffect(.regular.interactive(), in: .capsule)
         .padding(.horizontal, 16)
+        .frame(maxWidth: ReadableWidth.standard)
         .padding(.bottom, 8)
     }
 

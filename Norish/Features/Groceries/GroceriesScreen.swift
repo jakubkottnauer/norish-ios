@@ -53,6 +53,7 @@ struct GroceriesScreen: View {
                     }
                 }
             }
+            .readableWidth()
             .animation(.snappy, value: model.items)
             .navigationTitle("Groceries")
             .toolbar {
@@ -115,6 +116,7 @@ struct GroceriesScreen: View {
         .padding(.vertical, 14)
         .glassEffect(.regular.interactive(), in: .capsule)
         .padding(.horizontal, 16)
+        .frame(maxWidth: ReadableWidth.standard)
         .padding(.bottom, 8)
     }
 

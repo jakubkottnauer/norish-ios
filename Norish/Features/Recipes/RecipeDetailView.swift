@@ -28,6 +28,11 @@ struct RecipeDetailView: View {
     @State private var converting = false
     @State private var problem: String?
     @State private var playing: PlayingVideo?
+    /// The width the recipe has. Wide enough (iPad, the open iPhone Duo, a wide split view), the
+    /// ingredients sit beside the method, as on a cookbook spread.
+    @State private var width: CGFloat = 0
+
+    private var isWide: Bool { width >= 720 }
 
     private var name: String { recipe?.name ?? preview?.name ?? "" }
     private var baseServings: Int { max(recipe?.servings ?? preview?.servings ?? 1, 1) }
@@ -38,10 +43,17 @@ struct RecipeDetailView: View {
             VStack(alignment: .leading, spacing: 0) {
                 hero
                 VStack(alignment: .leading, spacing: 0) { content }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 20)
+                    .padding(.horizontal, isWide ? 40 : 20)
+                    .padding(.top, isWide ? 28 : 20)
                     .padding(.bottom, 120)
+                    // Lines stay a readable length on the widest screens.
+                    .frame(maxWidth: 1180, alignment: .leading)
+                    .frame(maxWidth: .infinity)
             }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { new in
+            // Whole points only: the layout must not chase its own fractions.
+            if abs(new - width) >= 1 { width = new.rounded() }
         }
         .ignoresSafeArea(edges: .top)
         .scrollEdgeEffectStyle(.soft, for: .top)
@@ -88,7 +100,7 @@ struct RecipeDetailView: View {
             .backgroundExtensionEffect()
             .offset(y: -pull)
         }
-        .frame(height: 380)
+        .frame(height: isWide ? 460 : 380)
     }
 
     // MARK: Content
@@ -110,7 +122,28 @@ struct RecipeDetailView: View {
             if recipe != nil { RatingRow(recipeId: id) }
         }
 
-        if let recipe {
+        if let recipe, isWide {
+            HStack(alignment: .top, spacing: 48) {
+                VStack(alignment: .leading, spacing: 0) {
+                    ingredients(recipe)
+                    NutritionSection(recipeId: recipe.id, version: recipe.version)
+                }
+                .frame(width: width >= 1000 ? 380 : 300)
+                VStack(alignment: .leading, spacing: 0) {
+                    if !recipe.watchable.isEmpty {
+                        videos(recipe)
+                            .padding(.bottom, 36)
+                    }
+                    steps(recipe)
+                    notes(recipe)
+                        .padding(.top, 36)
+                    about(recipe)
+                        .padding(.top, 36)
+                }
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+            }
+            .padding(.top, 36)
+        } else if let recipe {
             if !recipe.watchable.isEmpty {
                 videos(recipe)
                     .padding(.top, 28)

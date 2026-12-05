@@ -4,9 +4,11 @@ import SwiftUI
 import WidgetKit
 
 /// The system tab bar: on iOS 26 it is Liquid Glass, shrinks while scrolling, and gives Search
-/// its own round button.
+/// its own round button. Where there is room (iPad, the open iPhone Duo) it becomes a sidebar,
+/// which also lists cookbooks and the pantry; on a phone those are a tap inside Recipes and
+/// Groceries instead.
 struct MainTabs: View {
-    enum TabID: Hashable { case recipes, groceries, plan, search }
+    enum TabID: Hashable { case recipes, groceries, plan, search, cookbooks, pantry }
 
     @State private var selection = TabID.recipes
     @State private var library: LibraryModel
@@ -20,6 +22,7 @@ struct MainTabs: View {
     @State private var live: LiveSync?
     private let route = AppRoute.shared
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     init(api: NorishAPI) {
         let library = LibraryModel(api: api)
@@ -55,10 +58,26 @@ struct MainTabs: View {
             Tab("Plan", systemImage: "calendar", value: TabID.plan) {
                 PlanScreen()
             }
+            // Only where there's a sidebar: a phone's tab bar keeps its four tabs and Search.
+            if sizeClass == .regular {
+                TabSection("Kitchen") {
+                    Tab("Cookbooks", systemImage: "books.vertical", value: TabID.cookbooks) {
+                        NavigationStack {
+                            CookbooksScreen()
+                                .tabRoot()
+                                .recipeDestinations()
+                        }
+                    }
+                    Tab("Pantry", systemImage: "cabinet", value: TabID.pantry) {
+                        NavigationStack { PantryScreen().tabRoot() }
+                    }
+                }
+            }
             Tab(value: TabID.search, role: .search) {
                 SearchScreen()
             }
         }
+        .tabViewStyle(.sidebarAdaptable)
         .tabBarMinimizeBehavior(.onScrollDown)
         .tabViewBottomAccessory(isEnabled: plan.tonight != nil && !chrome.recipeOpen) {
             TonightAccessory(item: plan.tonight)
@@ -84,6 +103,10 @@ struct MainTabs: View {
         .onChange(of: library.recipes) { _, recipes in
             RecipeSpotlight.index(recipes)
             NorishShortcuts.updateAppShortcutParameters()
+        }
+        // A window that narrows (split view, the iPhone Duo folding) loses the sidebar-only tabs.
+        .onChange(of: sizeClass) { _, size in
+            if size == .compact, [.cookbooks, .pantry].contains(selection) { selection = .recipes }
         }
         .onOpenURL { route.open($0) }
         .onContinueUserActivity(CSSearchableItemActionType) { route.open($0) }
@@ -137,10 +160,26 @@ extension View {
 
 private struct TabRoot: ViewModifier {
     @Environment(ChromeState.self) private var chrome
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     func body(content: Content) -> some View {
         content
-            .toolbarVisibility(chrome.recipeOpen ? .hidden : .visible, for: .tabBar)
+            // A phone gives an open recipe the whole screen; a sidebar stays, to move between recipes.
+            .toolbarVisibility(chrome.recipeOpen && sizeClass == .compact ? .hidden : .visible, for: .tabBar)
             .onAppear { chrome.backAtRoot() }
+    }
+}
+
+extension View {
+    /// Where a recipe, a cookbook or the cookbooks lead, for any stack that shows them.
+    func recipeDestinations() -> some View {
+        navigationDestination(for: RecipeSummary.self) { RecipeDetailView(id: $0.id, preview: $0) }
+            .navigationDestination(for: RecipeLink.self) { RecipeDetailView(id: $0.id, preview: nil) }
+            .navigationDestination(for: CookbookRoute.self) { route in
+                switch route {
+                case .all: CookbooksScreen()
+                case .one(let cookbook): CookbookScreen(cookbook: cookbook)
+                }
+            }
     }
 }

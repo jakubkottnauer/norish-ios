@@ -11,21 +11,42 @@ struct CookModeView: View {
     @State private var index = 0
     @State private var showingIngredients = false
     @Environment(TimerCenter.self) private var timers
+    /// Wide enough, the ingredients stay on screen beside the step instead of in a sheet.
+    @State private var width: CGFloat = 0
+
+    private var isWide: Bool { width >= 720 }
 
     private var steps: [CookStep] { CookStep.build(recipe.orderedSteps) }
 
     var body: some View {
         let steps = steps
         NavigationStack {
-            TabView(selection: $index) {
-                ForEach(steps) { step in
-                    StepPage(step: step, total: steps.count) { minutes in
-                        startTimer(minutes: minutes, for: step)
+            HStack(spacing: 0) {
+                if isWide {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Ingredients")
+                            .font(.system(.title3, design: .serif).weight(.bold))
+                            .padding(.horizontal, 20)
+                            .padding(.top, 8)
+                        CookIngredientsList(recipe: recipe, scale: scale)
                     }
-                    .tag(step.id)
+                    .frame(width: width >= 1000 ? 360 : 300)
+                    Divider().ignoresSafeArea()
                 }
+                TabView(selection: $index) {
+                    ForEach(steps) { step in
+                        StepPage(step: step, total: steps.count, large: isWide) { minutes in
+                            startTimer(minutes: minutes, for: step)
+                        }
+                        .tag(step.id)
+                    }
+                }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .safeAreaInset(edge: .bottom) { controls(count: steps.count) }
             }
-            .tabViewStyle(.page(indexDisplayMode: .never))
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { new in
+                if abs(new - width) >= 1 { width = new.rounded() }
+            }
             .background(Color(.systemGroupedBackground))
             .navigationTitle(recipe.name)
             .navigationBarTitleDisplayMode(.inline)
@@ -33,12 +54,13 @@ struct CookModeView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(role: .close) { dismiss() }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingIngredients = true } label: { Image(systemName: "list.bullet") }
-                        .accessibilityLabel("Ingredients")
+                if !isWide {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button { showingIngredients = true } label: { Image(systemName: "list.bullet") }
+                            .accessibilityLabel("Ingredients")
+                    }
                 }
             }
-            .safeAreaInset(edge: .bottom) { controls(count: steps.count) }
             .sheet(isPresented: $showingIngredients) {
                 IngredientsSheet(recipe: recipe, scale: scale)
                     .presentationDetents([.medium, .large])
@@ -127,6 +149,8 @@ struct CookStep: Identifiable, Hashable {
 private struct StepPage: View {
     let step: CookStep
     let total: Int
+    /// Read from across the counter on a big screen.
+    var large = false
     let startTimer: (Int) -> Void
 
     var body: some View {
@@ -136,7 +160,7 @@ private struct StepPage: View {
                     SectionHeading(section)
                 }
                 Text(step.text)
-                    .font(.system(size: 30, weight: .medium, design: .serif))
+                    .font(.system(size: large ? 40 : 30, weight: .medium, design: .serif))
                     .lineSpacing(6)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -157,8 +181,8 @@ private struct StepPage: View {
                     }
                 }
             }
-            .padding(24)
-            .frame(maxWidth: 700, alignment: .leading)
+            .padding(large ? 40 : 24)
+            .frame(maxWidth: large ? 820 : 700, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
     }
@@ -185,22 +209,32 @@ private struct IngredientsSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                ForEach(RecipeSection.group(recipe.orderedIngredients, heading: \.heading)) { group in
-                    Section(group.title ?? "") {
-                        ForEach(group.rows) { line in
-                            HStack(alignment: .firstTextBaseline) {
-                                Text(IngredientFormat.quantity(amount: line.amount, unit: line.unit, scale: scale) ?? "")
-                                    .bold()
-                                    .frame(minWidth: 70, alignment: .leading)
-                                Text(line.ingredientName)
-                            }
+            CookIngredientsList(recipe: recipe, scale: scale)
+                .navigationTitle("Ingredients")
+                .navigationBarTitleDisplayMode(.inline)
+        }
+    }
+}
+
+/// The scaled ingredients, by section: in a sheet on a phone, beside the steps where there's room.
+private struct CookIngredientsList: View {
+    let recipe: Recipe
+    let scale: Double
+
+    var body: some View {
+        List {
+            ForEach(RecipeSection.group(recipe.orderedIngredients, heading: \.heading)) { group in
+                Section(group.title ?? "") {
+                    ForEach(group.rows) { line in
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(IngredientFormat.quantity(amount: line.amount, unit: line.unit, scale: scale) ?? "")
+                                .bold()
+                                .frame(minWidth: 70, alignment: .leading)
+                            Text(line.ingredientName)
                         }
                     }
                 }
             }
-            .navigationTitle("Ingredients")
-            .navigationBarTitleDisplayMode(.inline)
         }
     }
 }
