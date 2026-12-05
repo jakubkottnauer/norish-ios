@@ -60,5 +60,5 @@ Deliberately left to the web: admin settings, the ingredient catalogue, CalDAV s
   and the timer's Live Activity, `Widgets/`). `Shared/` is in all three, `Activity/` in the app
   and the widgets. The extensions read the sign-in from the shared Keychain group.
 - Dev server: a local Norish at `http://localhost:3000`.
-- Git: local only, never push. Never commit the `DEVELOPMENT_TEAM` lines in
+- Git: `origin` is github.com/jakubkottnauer/norish-ios (public); push `main` only when asked. Never commit the `DEVELOPMENT_TEAM` lines in
   `project.pbxproj` or `NorishIOS.xcodeproj/xcshareddata/`.
