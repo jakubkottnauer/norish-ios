@@ -121,6 +121,7 @@ struct RecipeDetailView: View {
                 .padding(.top, 36)
             notes(recipe)
                 .padding(.top, 36)
+            NutritionSection(recipeId: recipe.id, version: recipe.version)
             about(recipe)
                 .padding(.top, 36)
         } else if let error {

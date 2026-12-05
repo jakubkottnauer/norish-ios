@@ -547,3 +547,12 @@ extension NorishAPI {
         )
     }
 }
+
+// MARK: Nutrition
+
+extension NorishAPI {
+    func nutrition(of recipeId: String) async throws -> RecipeNutrition {
+        struct Input: Encodable, Sendable { let id: String }
+        return try await client.query("recipes.nutrition", input: Input(id: recipeId))
+    }
+}
