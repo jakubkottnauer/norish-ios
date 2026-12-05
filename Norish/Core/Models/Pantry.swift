@@ -2,7 +2,7 @@ import Foundation
 
 /// A food the household keeps at home (`pantry.list`). It holds no amount: it is there so a
 /// recipe's staples aren't bought again every week.
-struct PantryItem: Decodable, Identifiable, Hashable, Sendable {
+nonisolated struct PantryItem: Decodable, Identifiable, Hashable, Sendable {
     let id: String
     let userId: String
     let ingredientId: String
@@ -11,8 +11,36 @@ struct PantryItem: Decodable, Identifiable, Hashable, Sendable {
     /// The more general foods this one is a kind of, nearest first: "red onion" covers "onion".
     let ancestorIds: [String]
     let localeNames: [String: String]
+    /// Its names, folded for comparing, worked out once rather than per comparison.
+    let names: Set<String>
 
     var displayName: String { FoodName.display(name, localeNames) }
+
+    enum CodingKeys: String, CodingKey { case id, userId, ingredientId, name, version, ancestorIds, localeNames }
+
+    init(id: String, userId: String, ingredientId: String, name: String, version: Int,
+         ancestorIds: [String], localeNames: [String: String]) {
+        self.id = id
+        self.userId = userId
+        self.ingredientId = ingredientId
+        self.name = name
+        self.version = version
+        self.ancestorIds = ancestorIds
+        self.localeNames = localeNames
+        names = Set(([name] + localeNames.values).map(FoodName.fold))
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        userId = try c.decode(String.self, forKey: .userId)
+        ingredientId = try c.decode(String.self, forKey: .ingredientId)
+        name = try c.decode(String.self, forKey: .name)
+        version = try c.decode(Int.self, forKey: .version)
+        ancestorIds = try c.decode([String].self, forKey: .ancestorIds)
+        localeNames = try c.decode([String: String].self, forKey: .localeNames)
+        names = Set(([name] + localeNames.values).map(FoodName.fold))
+    }
 
     /// Whether this kept food covers a recipe line: the same food, or a kind of it, never the
     /// reverse. A line the server hasn't read yet is matched on its name.
@@ -29,12 +57,10 @@ struct PantryItem: Decodable, Identifiable, Hashable, Sendable {
         guard let name = grocery.name, !FoodName.fold(name).isEmpty else { return false }
         return names.contains(FoodName.fold(name))
     }
-
-    private var names: Set<String> { Set(([name] + localeNames.values).map(FoodName.fold)) }
 }
 
 /// A food the household's recipes use that its pantry doesn't cover (`pantry.suggestions`).
-struct PantrySuggestion: Decodable, Identifiable, Hashable, Sendable {
+nonisolated struct PantrySuggestion: Decodable, Identifiable, Hashable, Sendable {
     let ingredientId: String
     let name: String
     let localeNames: [String: String]
@@ -44,7 +70,7 @@ struct PantrySuggestion: Decodable, Identifiable, Hashable, Sendable {
     var displayName: String { FoodName.display(name, localeNames) }
 }
 
-enum FoodName {
+nonisolated enum FoodName {
     private static let language = Locale.current.language.languageCode?.identifier ?? "en"
 
     /// A food's name in the reader's language when the catalogue has one.
@@ -60,7 +86,7 @@ enum FoodName {
 }
 
 /// The household the user belongs to (`households.get`).
-struct HouseholdInfo: Decodable, Sendable {
+nonisolated struct HouseholdInfo: Decodable, Sendable {
     let household: Household?
     let currentUserId: String
 

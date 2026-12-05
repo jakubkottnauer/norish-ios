@@ -3,7 +3,7 @@ import Foundation
 import UIKit
 
 /// The sign-in methods a server offers (`config.authProviders`, public).
-struct AuthProviders: Decodable, Sendable, Equatable {
+nonisolated struct AuthProviders: Decodable, Sendable, Equatable {
     struct Provider: Decodable, Sendable, Equatable, Identifiable {
         let id: String
         let name: String

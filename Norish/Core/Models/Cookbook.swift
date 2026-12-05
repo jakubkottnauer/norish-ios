@@ -1,7 +1,7 @@
 import Foundation
 
 /// A named collection of recipes, shared the way recipes are.
-struct Cookbook: Decodable, Identifiable, Hashable, Sendable {
+nonisolated struct Cookbook: Decodable, Identifiable, Hashable, Sendable {
     let id: String
     let title: String
     let version: Int

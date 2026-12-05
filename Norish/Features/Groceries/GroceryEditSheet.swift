@@ -69,6 +69,8 @@ struct GroceryEditSheet: View {
     }
 
     private func save() {
+        // Return reaches here too, past the disabled button: twice would make two repeating items.
+        guard !saving, !raw.trimmingCharacters(in: .whitespaces).isEmpty else { return }
         saving = true
         Task {
             do {

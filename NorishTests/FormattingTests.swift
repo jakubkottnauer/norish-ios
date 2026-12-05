@@ -44,6 +44,10 @@ struct FormattingTests {
         #expect(StepDuration.find(in: "Grill for 8–10 minutes until caramelised.") == [10])
         #expect(StepDuration.find(in: "Roast for 1 hour.") == [60])
         #expect(StepDuration.find(in: "Add 2 eggs.") == [])
+        #expect(StepDuration.find(in: "Bake for 1.5 hours.") == [90])
+        #expect(StepDuration.find(in: "Braise for 1 1/2 hours.") == [90])
+        #expect(StepDuration.find(in: "Add 2 minced garlic cloves and 6 mini peppers.") == [])
+        #expect(StepDuration.find(in: "Rest for 30 min.") == [30])
     }
 
     @Test func cookStepsFoldHeadingsIntoSections() {

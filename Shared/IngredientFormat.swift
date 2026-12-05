@@ -1,7 +1,7 @@
 import Foundation
 
 /// How amounts and units read, in the app and the widgets alike.
-enum IngredientFormat {
+nonisolated enum IngredientFormat {
     static func unit(_ unit: String?, amount: Double = 1) -> String? {
         guard let unit, !unit.isEmpty else { return nil }
         return UnitTable.shared.label(for: unit, plural: amount > 1) ?? unit.replacingOccurrences(of: "_", with: " ")
@@ -35,7 +35,7 @@ enum IngredientFormat {
 
 /// Norish's unit table (packages/config/src/units.default.json, bundled): the short and plural name
 /// of each unit id in each language, read for the device's language with English as the fallback.
-final class UnitTable: Sendable {
+nonisolated final class UnitTable: Sendable {
     static let shared = UnitTable()
 
     private struct Entry: Decodable {
@@ -45,22 +45,24 @@ final class UnitTable: Sendable {
     }
 
     private let entries: [String: Entry]
+    /// Every id, short and plural name in every language, lowercased: looked up per word parsed.
+    private let names: Set<String>
     private let language = Locale.current.language.languageCode?.identifier ?? "en"
 
     init(bundle: Bundle = .main) {
         let url = bundle.url(forResource: "units", withExtension: "json")
         entries = url.flatMap { try? Data(contentsOf: $0) }
             .flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
+        var names = Set(entries.keys.map { $0.lowercased() })
+        for entry in entries.values {
+            for name in (entry.short ?? []) + (entry.plural ?? []) { names.insert(name.name.lowercased()) }
+        }
+        self.names = names
     }
 
     /// Whether a word names a unit: its id, or a short or plural name in any language.
     func isUnit(_ word: String) -> Bool {
-        let word = word.lowercased()
-        if entries[word] != nil { return true }
-        return entries.values.contains { entry in
-            (entry.short ?? []).contains { $0.name.lowercased() == word }
-                || (entry.plural ?? []).contains { $0.name.lowercased() == word }
-        }
+        names.contains(word.lowercased())
     }
 
     func label(for id: String, plural: Bool) -> String? {

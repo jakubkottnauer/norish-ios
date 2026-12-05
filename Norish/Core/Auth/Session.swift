@@ -24,12 +24,45 @@ final class Session {
         static let legacyCredential = "credential"
     }
 
+    /// Why the app signed itself out, shown once on the welcome screen.
+    var notice: String?
+
+    @ObservationIgnored private var refusalObserver: NSObjectProtocol?
+    @ObservationIgnored private var checkingRefusal = false
+
     init() {
         lastServerAddress = UserDefaults.standard.string(forKey: Keys.lastServer) ?? ""
         if let stored = SignInStore.load() ?? Self.migrateLegacySignIn() {
             state = .signedIn(server: stored.server, credential: stored.credential)
         } else {
             state = .signedOut
+        }
+        refusalObserver = NotificationCenter.default.addObserver(
+            forName: .norishUnauthorized, object: nil, queue: .main
+        ) { [weak self] note in
+            let server = note.object as? URL
+            MainActor.assumeIsolated { self?.serverRefused(server) }
+        }
+    }
+
+    /// A request was refused as signed out: the cookie expired or the API key was revoked.
+    /// Asks the server once more who this is, and signs out only if it says no one, so a
+    /// procedure that refuses for its own reasons does not end the session.
+    func serverRefused(_ refusing: URL?) {
+        guard !checkingRefusal, case .signedIn(let server, let credential) = state,
+              refusing == nil || refusing == server else { return }
+        checkingRefusal = true
+        Task {
+            defer { checkingRefusal = false }
+            do {
+                _ = try await NorishAPI(client: TRPCClient(server: server, credential: credential)).me()
+            } catch APIError.unauthorized {
+                guard self.state == .signedIn(server: server, credential: credential) else { return }
+                notice = String(localized: "Your session on this server has ended. Sign in again.")
+                signOut()
+            } catch {
+                // Offline or a server error: nothing says the sign-in is gone.
+            }
         }
     }
 
@@ -68,7 +101,10 @@ final class Session {
     }
 
     func signIn(server: URL, credential: Credential) {
-        SignInStore.save(StoredSignIn(server: server, credential: credential))
+        if !SignInStore.save(StoredSignIn(server: server, credential: credential)) {
+            // It works for now, but the next launch and the Share extension won't find it.
+            notice = String(localized: "Your sign-in couldn't be saved on this device, so you'll be asked to sign in again next time.")
+        }
         state = .signedIn(server: server, credential: credential)
     }
 
@@ -79,6 +115,8 @@ final class Session {
         }
         SignInStore.clear()
         RecipeSpotlight.clear()
+        // A later sign-in starts Reminders afresh rather than reading what changed meanwhile as deletions.
+        RemindersSync.forgetSnapshots()
         WidgetCenter.shared.reloadAllTimelines()
         state = .signedOut
     }

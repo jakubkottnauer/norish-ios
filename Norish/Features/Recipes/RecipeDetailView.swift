@@ -28,6 +28,8 @@ struct RecipeDetailView: View {
     @State private var converting = false
     @State private var problem: String?
     @State private var playing: PlayingVideo?
+    /// The wait for a unit conversion, given up when the recipe closes.
+    @State private var conversion: Task<Void, Never>?
     /// The width the recipe has. Wide enough (iPad, the open iPhone Duo, a wide split view), the
     /// ingredients sit beside the method, as on a cookbook spread.
     @State private var width: CGFloat = 0
@@ -79,7 +81,9 @@ struct RecipeDetailView: View {
         .onDisappear {
             onScreen = false
             chrome.closed(chromeToken)
+            conversion?.cancel()
         }
+        .refreshable { await load() }
         .fullScreenCover(isPresented: $cooking) {
             if let recipe { CookModeView(recipe: recipe, scale: scale) }
         }
@@ -88,7 +92,12 @@ struct RecipeDetailView: View {
             if let recipe { NoteSheet(recipe: recipe) { await load() } }
         }
         .sheet(item: $playing) { video in
-            ServerVideoPlayer(url: video.url, headers: session.credential?.headers ?? [:])
+            ServerVideoPlayer(
+                url: video.url,
+                // Only the server gets the sign-in; a video elsewhere is fetched without it.
+                headers: session.server.map { ServerAddress.isSameOrigin(video.url, as: $0) } == true
+                    ? session.credential?.headers ?? [:] : [:]
+            )
         }
         .alert("Couldn't change the recipe", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) {
             Button("OK", role: .cancel) {}
@@ -372,7 +381,7 @@ struct RecipeDetailView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     if let author = recipe.author {
                         HStack(spacing: 12) {
-                            RemoteImage(url: session.server.flatMap { ServerAddress.resolve(author.image, against: $0) }) {
+                            RemoteImage(url: session.server.flatMap { ServerAddress.resolve(author.image, against: $0) }, maxPixelSize: 120) {
                                 Image(systemName: "person.crop.circle.fill")
                                     .resizable()
                                     .foregroundStyle(.secondary)
@@ -446,7 +455,10 @@ struct RecipeDetailView: View {
         Menu {
             Picker(selection: Binding(
                 get: { recipe.systemUsed ?? .metric },
-                set: { system in Task { await convert(recipe, to: system) } }
+                set: { system in
+                    conversion?.cancel()
+                    conversion = Task { await convert(recipe, to: system) }
+                }
             )) {
                 Label("Metric", systemImage: "scalemass").tag(MeasurementSystem.metric)
                 Label("US", systemImage: "cup.and.saucer").tag(MeasurementSystem.us)
@@ -554,6 +566,8 @@ struct RecipeDetailView: View {
         } catch is CancellationError {
         } catch {
             self.error = error.localizedDescription
+            // Deleted, or no longer this household's: Spotlight should stop offering it.
+            if case APIError.server(let code, _, _) = error, code == "NOT_FOUND" { RecipeSpotlight.forget([id]) }
         }
     }
 }
@@ -783,12 +797,17 @@ private struct NoteSheet: View {
     @State private var text: String
     @State private var saving = false
     @State private var error: String?
+    /// Someone else saved the recipe while this was open: a second Save would overwrite them.
+    @State private var stale = false
+    /// The recipe as it was when the sheet opened, whose version the save checks.
+    @State private var base: Recipe
     @FocusState private var focused: Bool
 
     init(recipe: Recipe, saved: @escaping () async -> Void) {
         self.recipe = recipe
         self.saved = saved
         _text = State(initialValue: recipe.notes ?? "")
+        _base = State(initialValue: recipe)
     }
 
     var body: some View {
@@ -819,7 +838,7 @@ private struct NoteSheet: View {
                         ProgressView()
                     } else {
                         Button("Save", systemImage: "checkmark", role: .confirm) { Task { await save() } }
-                            .disabled(text == (recipe.notes ?? ""))
+                            .disabled(text == (base.notes ?? "") || stale)
                             .accessibilityIdentifier("note-save")
                     }
                 }
@@ -838,9 +857,10 @@ private struct NoteSheet: View {
         defer { saving = false }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         do {
-            let result = try await api.setNotes(trimmed.isEmpty ? nil : trimmed, of: recipe)
+            let result = try await api.setNotes(trimmed.isEmpty ? nil : trimmed, of: base)
             if result.stale {
                 error = String(localized: "Someone changed this recipe just now. Close this and try again.")
+                stale = true
                 await saved()
                 return
             }
@@ -857,6 +877,8 @@ private struct RatingRow: View {
     let recipeId: String
     @Environment(Session.self) private var session
     @State private var ratings: NorishAPI.Ratings?
+    /// The latest tap's write: taps go to the server in order, and only the last reads back.
+    @State private var writing: Task<Void, Never>?
 
     var body: some View {
         HStack(spacing: 14) {
@@ -899,10 +921,17 @@ private struct RatingRow: View {
     private func rate(_ stars: Int?) {
         guard let api = session.api else { return }
         withAnimation(.snappy) { ratings = ratings.map { r in var r = r; r.mine = stars; return r } }
-        Task {
+        let previous = writing
+        previous?.cancel()
+        writing = Task {
+            // A tap superseded before it was sent is never sent; one already sent finishes first.
+            await previous?.value
+            guard !Task.isCancelled else { return }
             try? await api.rate(recipeId, stars)
-            // The server averages in the background.
+            guard !Task.isCancelled else { return }
+            // The server averages in the background; a refused rating reads back as it was.
             try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled else { return }
             await load()
         }
     }

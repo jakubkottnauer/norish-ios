@@ -2,7 +2,7 @@ import Foundation
 
 /// Norish's recipe import from a web page: `recipes.importFromUrl` queues it on the server, which
 /// fetches and parses the page in the background; `recipes.importStatus` reports how it went.
-struct RecipeImportAPI: Sendable {
+nonisolated struct RecipeImportAPI: Sendable {
     let client: TRPCClient
 
     struct Started: Decodable, Sendable {

@@ -33,16 +33,22 @@ struct PlanProvider: TimelineProvider {
             completion(placeholder(in: context))
             return
         }
-        Task { completion(PlanEntry(date: .now, meals: await WidgetData.todaysMeals())) }
+        Task { completion(PlanEntry(date: .now, meals: await WidgetData.meals(on: [.now])[0])) }
     }
 
+    /// Today now, and tomorrow from midnight: the widget turns over to the new day on its own,
+    /// even when the system is slow to ask for a new timeline.
     func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<PlanEntry>) -> Void) {
         Task {
-            let entry = PlanEntry(date: .now, meals: await WidgetData.todaysMeals())
-            // Read again in half an hour, and just after midnight when the day changes.
-            let midnight = Calendar.current.startOfDay(for: .now.addingTimeInterval(86_400)).addingTimeInterval(60)
-            let next = min(midnight, .now.addingTimeInterval(30 * 60))
-            completion(Timeline(entries: [entry], policy: .after(next)))
+            let now = Date.now
+            let calendar = WidgetData.gregorian
+            let midnight = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now))
+                ?? now.addingTimeInterval(24 * 60 * 60)
+            let loads = await WidgetData.meals(on: [now, midnight])
+            let entries = [PlanEntry(date: now, meals: loads[0]), PlanEntry(date: midnight, meals: loads[1])]
+            // Read again in half an hour.
+            let next = calendar.date(byAdding: .minute, value: 30, to: now) ?? now.addingTimeInterval(30 * 60)
+            completion(Timeline(entries: entries, policy: .after(next)))
         }
     }
 }
@@ -55,7 +61,7 @@ struct PlanWidgetView: View {
         switch entry.meals {
         case .signedOut: Message(text: "Sign in to Norish to see your plan.")
         case .failed: Message(text: "Couldn't reach your Norish server.")
-        case .loaded(let meals):
+        case .loaded(let meals, let asOf):
             switch family {
             case .accessoryInline:
                 if let meal = meals.last(where: { $0.slot == "Dinner" }) ?? meals.first {
@@ -76,12 +82,12 @@ struct PlanWidgetView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             default:
-                list(meals)
+                list(meals, asOf: asOf)
             }
         }
     }
 
-    private func list(_ meals: [WidgetData.Meal]) -> some View {
+    private func list(_ meals: [WidgetData.Meal], asOf: Date?) -> some View {
         let limit = family == .systemSmall ? 3 : 4
         return VStack(alignment: .leading, spacing: family == .systemSmall ? 6 : 8) {
             HStack {
@@ -96,14 +102,21 @@ struct PlanWidgetView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 Spacer()
+                AsOf(date: asOf)
             } else {
                 ForEach(meals.prefix(limit), id: \.self) { meal in
                     row(meal)
                 }
                 Spacer(minLength: 0)
-                if meals.count > limit {
-                    Text("+\(meals.count - limit) more").font(.caption2).foregroundStyle(.secondary)
+                HStack {
+                    if meals.count > limit {
+                        Text("+\(meals.count - limit) more")
+                    }
+                    Spacer(minLength: 0)
+                    AsOf(date: asOf)
                 }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -140,5 +153,24 @@ struct Message: View {
             Text(text).font(.caption).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+/// "As of 14:05" under a list the server couldn't refresh, so it isn't taken for the latest.
+struct AsOf: View {
+    let date: Date?
+
+    var body: some View {
+        if let date {
+            let sameDay = Calendar.current.isDateInToday(date)
+            Label {
+                Text("As of \(date.formatted(sameDay ? .dateTime.hour().minute() : .dateTime.weekday().hour().minute()))")
+            } icon: {
+                Image(systemName: "icloud.slash")
+            }
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .lineLimit(1)
+        }
     }
 }

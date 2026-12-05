@@ -14,7 +14,7 @@ nonisolated enum Credential: Codable, Equatable, Sendable {
     }
 }
 
-enum APIError: LocalizedError, Equatable {
+nonisolated enum APIError: LocalizedError, Equatable {
     case invalidServerAddress
     case unauthorized
     case server(code: String, message: String, status: Int)
@@ -34,7 +34,7 @@ enum APIError: LocalizedError, Equatable {
 
 /// Values superjson marks for the server to revive, keyed by their dotted path in the input.
 /// Norish's tRPC transformer is superjson, so a `Date` has to travel as an ISO string plus this mark.
-struct SuperJSONMeta: Encodable, Sendable {
+nonisolated struct SuperJSONMeta: Encodable, Sendable {
     var values: [String: [String]]
 
     static func dates(_ paths: String...) -> SuperJSONMeta {
@@ -44,16 +44,16 @@ struct SuperJSONMeta: Encodable, Sendable {
 
 /// Calls Norish's tRPC procedures over HTTP (`/api/trpc/<path>`), unbatched, with superjson's envelope.
 /// Queries are GET with `?input=`, mutations POST; both answer `{"result":{"data":{"json": …}}}`.
-struct TRPCClient: Sendable {
+nonisolated struct TRPCClient: Sendable {
     let server: URL
     let credential: Credential?
     var session: URLSession = .norish
 
-    func query<Output: Decodable>(_ path: String, as _: Output.Type = Output.self) async throws -> Output {
+    func query<Output: Decodable & Sendable>(_ path: String, as _: Output.Type = Output.self) async throws -> Output {
         try await query(path, input: EmptyInput())
     }
 
-    func query<Output: Decodable>(
+    @concurrent func query<Output: Decodable & Sendable>(
         _ path: String,
         input: some Encodable,
         meta: SuperJSONMeta? = nil,
@@ -70,7 +70,7 @@ struct TRPCClient: Sendable {
         return try await send(request)
     }
 
-    func mutation<Output: Decodable>(
+    @concurrent func mutation<Output: Decodable & Sendable>(
         _ path: String,
         input: some Encodable,
         meta: SuperJSONMeta? = nil,
@@ -93,7 +93,7 @@ struct TRPCClient: Sendable {
         let data: Data
     }
 
-    func upload<Output: Decodable>(
+    @concurrent func upload<Output: Decodable & Sendable>(
         _ path: String,
         files: [FilePart],
         as _: Output.Type = Output.self
@@ -123,7 +123,7 @@ struct TRPCClient: Sendable {
         server.appending(path: "api/trpc").appending(path: path)
     }
 
-    private func send<Output: Decodable>(_ request: URLRequest) async throws -> Output {
+    private func send<Output: Decodable & Sendable>(_ request: URLRequest) async throws -> Output {
         var request = request
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("norish-ios", forHTTPHeaderField: "x-trpc-source")
@@ -135,6 +135,8 @@ struct TRPCClient: Sendable {
         do {
             (data, response) = try await session.data(for: request)
         } catch {
+            // A request given up on (a screen closed, a pull released) is not a failure to show.
+            if Task.isCancelled || (error as? URLError)?.code == .cancelled { throw CancellationError() }
             throw APIError.transport(error.localizedDescription)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -142,10 +144,10 @@ struct TRPCClient: Sendable {
         if !(200..<300).contains(status) {
             if let failure = try? JSONCoding.decoder.decode(ErrorEnvelope.self, from: data) {
                 let code = failure.error.json.data?.code ?? "UNKNOWN"
-                if code == "UNAUTHORIZED" { throw APIError.unauthorized }
+                if code == "UNAUTHORIZED" { throw Self.unauthorized(server) }
                 throw APIError.server(code: code, message: failure.error.json.message, status: status)
             }
-            if status == 401 { throw APIError.unauthorized }
+            if status == 401 { throw Self.unauthorized(server) }
             throw APIError.server(code: "HTTP_\(status)", message: HTTPURLResponse.localizedString(forStatusCode: status), status: status)
         }
 
@@ -156,12 +158,18 @@ struct TRPCClient: Sendable {
         }
     }
 
+    /// Tells whoever keeps the sign-in (the app's `Session`) that the server refused it.
+    private static func unauthorized(_ server: URL) -> APIError {
+        NotificationCenter.default.post(name: .norishUnauthorized, object: server)
+        return .unauthorized
+    }
+
     private struct Envelope<Input: Encodable>: Encodable {
         let json: Input
         let meta: SuperJSONMeta?
     }
 
-    private struct ResultEnvelope<Output: Decodable>: Decodable {
+    private struct ResultEnvelope<Output: Decodable & Sendable>: Decodable {
         struct Result: Decodable { let data: DataBox }
         struct DataBox: Decodable { let json: Output }
         let result: Result
@@ -179,14 +187,14 @@ struct TRPCClient: Sendable {
 }
 
 /// A procedure that takes no input still gets `{"json": null}`-free envelope: an empty object.
-struct EmptyInput: Encodable, Sendable {}
+nonisolated struct EmptyInput: Encodable, Sendable {}
 
 /// Decodes nothing the server returns, for mutations whose answer the app does not read.
-struct Ignored: Decodable, Sendable {
+nonisolated struct Ignored: Decodable, Sendable {
     init(from decoder: Decoder) throws {}
 }
 
-enum JSONCoding {
+nonisolated enum JSONCoding {
     static let encoder: JSONEncoder = {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .custom { date, encoder in
@@ -211,7 +219,7 @@ enum JSONCoding {
     }()
 }
 
-enum ISO8601 {
+nonisolated enum ISO8601 {
     nonisolated(unsafe) static let withFraction: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -227,7 +235,12 @@ enum ISO8601 {
     }()
 }
 
-extension URLSession {
+nonisolated extension Notification.Name {
+    /// A request was refused as signed out; the object is the server's URL.
+    static let norishUnauthorized = Notification.Name("norish.unauthorized")
+}
+
+nonisolated extension URLSession {
     /// Cookies are kept by the app, in the Keychain, never by URLSession's shared jar.
     nonisolated static let norish: URLSession = {
         let configuration = URLSessionConfiguration.default
@@ -239,7 +252,7 @@ extension URLSession {
     }()
 }
 
-extension DecodingError {
+nonisolated extension DecodingError {
     var readableDescription: String {
         func path(_ context: Context) -> String {
             context.codingPath.map { $0.intValue.map(String.init) ?? $0.stringValue }.joined(separator: ".")

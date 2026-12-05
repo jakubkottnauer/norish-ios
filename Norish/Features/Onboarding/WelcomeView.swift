@@ -318,8 +318,12 @@ private struct WelcomeBackdrop: View {
     static let sage = Color(red: 0.78, green: 0.86, blue: 0.76)
     static let leaf = Color(red: 0.42, green: 0.66, blue: 0.48)
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    // The drift takes many seconds per cycle, so 15 frames a second look the same as 30 under
+    // the glass, at half the redraws; with Reduce Motion it holds still.
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 30)) { context in
+        TimelineView(.animation(minimumInterval: 1 / 15, paused: reduceMotion)) { context in
             let t = context.date.timeIntervalSinceReferenceDate
             MeshGradient(
                 width: 3, height: 3,

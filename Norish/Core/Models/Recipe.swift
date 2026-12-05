@@ -1,7 +1,7 @@
 import Foundation
 
 /// A recipe as `recipes.list` returns it: enough for a card in the library.
-struct RecipeSummary: Decodable, Identifiable, Hashable, Sendable {
+nonisolated struct RecipeSummary: Decodable, Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     let description: String?
@@ -26,18 +26,18 @@ struct RecipeSummary: Decodable, Identifiable, Hashable, Sendable {
 }
 
 /// One page of the library's recipes.
-struct RecipePage: Decodable, Sendable {
+nonisolated struct RecipePage: Decodable, Sendable {
     let recipes: [RecipeSummary]
     let total: Int
     let nextCursor: Int?
 }
 
-struct Tag: Decodable, Hashable, Sendable {
+nonisolated struct Tag: Decodable, Hashable, Sendable {
     let name: String
 }
 
 /// A recipe as `recipes.get` returns it.
-struct Recipe: Decodable, Identifiable, Hashable, Sendable {
+nonisolated struct Recipe: Decodable, Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     let description: String?
@@ -136,11 +136,11 @@ struct Recipe: Decodable, Identifiable, Hashable, Sendable {
     }
 }
 
-enum MeasurementSystem: String, Codable, Sendable {
+nonisolated enum MeasurementSystem: String, Codable, Sendable {
     case metric, us
 }
 
-struct RecipeIngredient: Decodable, Identifiable, Hashable, Sendable {
+nonisolated struct RecipeIngredient: Decodable, Identifiable, Hashable, Sendable {
     let id: String
     let ingredientName: String
     let amount: Double?
@@ -154,7 +154,7 @@ struct RecipeIngredient: Decodable, Identifiable, Hashable, Sendable {
     var heading: String? { HeadingLine.text(ingredientName) }
 }
 
-struct Step: Decodable, Hashable, Sendable {
+nonisolated struct Step: Decodable, Hashable, Sendable {
     let step: String
     let order: Double
     let systemUsed: MeasurementSystem?
@@ -179,7 +179,7 @@ struct Step: Decodable, Hashable, Sendable {
     }
 }
 
-struct RecipeImage: Decodable, Hashable, Sendable {
+nonisolated struct RecipeImage: Decodable, Hashable, Sendable {
     let id: String?
     let image: String
     let order: Double
@@ -187,7 +187,7 @@ struct RecipeImage: Decodable, Hashable, Sendable {
 
 /// The server's rule for a Heading row (packages/shared/src/lib/heading-line.ts): leading whitespace,
 /// then one or more `#`; its text is the line without the marks and surrounding whitespace.
-enum HeadingLine {
+nonisolated enum HeadingLine {
     static func text(_ line: String) -> String? {
         let trimmed = line.drop { $0.isWhitespace }
         guard trimmed.first == "#" else { return nil }
@@ -195,7 +195,7 @@ enum HeadingLine {
     }
 }
 
-struct RecipeVideo: Decodable, Hashable, Sendable {
+nonisolated struct RecipeVideo: Decodable, Hashable, Sendable {
     let id: String?
     let video: String
     let thumbnail: String?
@@ -205,7 +205,7 @@ struct RecipeVideo: Decodable, Hashable, Sendable {
 
 /// What a video address points at: a page on a video site (opened in its app or Safari), or a
 /// file on the server (played in the app).
-enum VideoLink {
+nonisolated enum VideoLink {
     static let sites = ["youtube.com", "youtu.be", "vimeo.com", "tiktok.com", "instagram.com", "facebook.com"]
 
     static func isVideoSite(_ url: URL) -> Bool {
@@ -235,7 +235,7 @@ enum VideoLink {
 }
 
 /// A link that shows one recipe to anyone who has it, no account needed.
-struct RecipeShare: Decodable, Identifiable, Hashable, Sendable {
+nonisolated struct RecipeShare: Decodable, Identifiable, Hashable, Sendable {
     enum Lifetime: String, CaseIterable, Identifiable, Sendable {
         case day = "1day", week = "1week", month = "1month", year = "1year", forever
 

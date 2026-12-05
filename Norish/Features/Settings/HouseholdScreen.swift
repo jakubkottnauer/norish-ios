@@ -54,7 +54,7 @@ struct HouseholdScreen: View {
         .refreshable { await load() }
         .confirmationDialog("Leave your household?", isPresented: $leaving, titleVisibility: .visible) {
             Button("Leave", role: .destructive) {
-                Task { await act(expecting: false) { api, info in try await api.leave(info.household!) } }
+                Task { await act(expecting: false) { api, info in try await api.leave(try Self.household(of: info)) } }
             }
         } message: {
             Text("You'll stop sharing groceries, the plan and the pantry with them. You can join again with a new code.")
@@ -66,7 +66,7 @@ struct HouseholdScreen: View {
             presenting: removing
         ) { member in
             Button("Remove from household", role: .destructive) {
-                Task { await act { api, info in try await api.remove(member, from: info.household!) } }
+                Task { await act { api, info in try await api.remove(member, from: try Self.household(of: info)) } }
             }
         } message: { _ in
             Text("They keep their own recipes but stop seeing the household's groceries and plan.")
@@ -98,7 +98,7 @@ struct HouseholdScreen: View {
                 .contextMenu {
                     if info.isAdmin && member.id != info.currentUserId {
                         Button("Make admin", systemImage: "crown") {
-                            Task { await act { api, info in try await api.makeAdmin(member, of: info.household!) } }
+                            Task { await act { api, info in try await api.makeAdmin(member, of: try Self.household(of: info)) } }
                         }
                         Button("Remove from household", systemImage: "person.badge.minus", role: .destructive) {
                             removing = member
@@ -132,12 +132,12 @@ struct HouseholdScreen: View {
                         .foregroundStyle(.secondary)
                 }
                 Button("New code", systemImage: "arrow.clockwise") {
-                    Task { await act { api, info in try await api.newJoinCode(for: info.household!) } }
+                    Task { await act { api, info in try await api.newJoinCode(for: try Self.household(of: info)) } }
                 }
                 .disabled(working)
             } else {
                 Button("Get a join code", systemImage: "person.badge.plus") {
-                    Task { await act { api, info in try await api.newJoinCode(for: info.household!) } }
+                    Task { await act { api, info in try await api.newJoinCode(for: try Self.household(of: info)) } }
                 }
                 .disabled(working)
             }
@@ -191,6 +191,14 @@ struct HouseholdScreen: View {
     /// (`expecting` whether the user is then in a household) changes whose groceries, plan and
     /// pantry the user sees, so those are read again too. The server's household cache can lag the
     /// change by a moment, so the household is read until it shows it.
+    /// The household acted on: a refresh may have taken it away between the button and the call.
+    private static func household(of info: HouseholdInfo) throws -> HouseholdInfo.Household {
+        guard let household = info.household else {
+            throw APIError.transport(String(localized: "You're no longer in a household."))
+        }
+        return household
+    }
+
     private func act(
         expecting inHousehold: Bool? = nil, _ change: (NorishAPI, HouseholdInfo) async throws -> Void
     ) async {
@@ -218,6 +226,8 @@ struct HouseholdScreen: View {
             try? await Task.sleep(for: .milliseconds(400))
             await load()
         }
+        // The old household's recipes leave Spotlight; the library's reload indexes the new one's.
+        RecipeSpotlight.clear()
         async let a: Void = library.load()
         async let b: Void = groceries.load()
         async let c: Void = plan.loadWeek()

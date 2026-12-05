@@ -1,5 +1,6 @@
 import BackgroundTasks
 import Foundation
+import WidgetKit
 
 /// Keeps the Reminders list in step while the app is closed. Leaving the app asks the system to
 /// wake it in a while; each wake-up runs one sync pass and asks for the next. The system decides
@@ -21,6 +22,8 @@ enum BackgroundRefresh {
     /// One pass, with the open app's sync if the app is still in memory, or a fresh one from the
     /// stored sign-in if the system launched it just for this.
     static func syncReminders() async {
+        // A pass can bring groceries in from Reminders, which the widget shows.
+        defer { WidgetCenter.shared.reloadAllTimelines() }
         if let sync = RemindersSync.current {
             guard sync.isEnabled else { return }
             schedule()

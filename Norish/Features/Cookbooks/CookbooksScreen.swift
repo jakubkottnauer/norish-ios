@@ -13,6 +13,8 @@ struct CookbooksScreen: View {
     @State private var problem: String?
     @State private var naming: CookbookNaming?
     @State private var deleting: Cookbook?
+    /// What a delete couldn't do, once the list is showing.
+    @State private var failure: String?
 
     private let columns = [GridItem(.adaptive(minimum: 150, maximum: 240), spacing: 16, alignment: .top)]
 
@@ -70,13 +72,14 @@ struct CookbooksScreen: View {
         ) { cookbook in
             Button("Delete cookbook", role: .destructive) {
                 Task {
-                    do { try await library.api.delete(cookbook) } catch { problem = error.localizedDescription }
+                    do { try await library.api.delete(cookbook) } catch { failure = error.localizedDescription }
                     await load()
                 }
             }
         } message: { _ in
             Text("The recipes in it stay in your library.")
         }
+        .problemAlert($failure)
     }
 
     private func load() async {
@@ -137,7 +140,7 @@ struct CookbookCard: View {
     private func photo(_ path: String) -> some View {
         Color.clear
             .overlay {
-                RemoteImage(url: session.server.flatMap { ServerAddress.resolve(path, against: $0) }) {
+                RemoteImage(url: session.server.flatMap { ServerAddress.resolve(path, against: $0) }, maxPixelSize: 480) {
                     Color.secondary.opacity(0.2)
                 }
             }
@@ -154,7 +157,9 @@ struct CookbookScreen: View {
     @State private var total = 0
     @State private var problem: String?
     @State private var naming: CookbookNaming?
-    @State private var title: String?
+    /// The cookbook as it is now: a rename moves its title and version on.
+    @State private var current: Cookbook?
+    @State private var failure: String?
 
     private let columns = [GridItem(.adaptive(minimum: 160, maximum: 260), spacing: 16, alignment: .top)]
 
@@ -194,28 +199,32 @@ struct CookbookScreen: View {
                 }
             }
         }
-        .navigationTitle(title ?? cookbook.title)
+        .navigationTitle((current ?? cookbook).title)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button("Rename", systemImage: "pencil") { naming = .rename(cookbook) }
+                Button("Rename", systemImage: "pencil") { naming = .rename(current ?? cookbook) }
             }
         }
-        .task { await load() }
+        // Once: coming back from a recipe keeps the pages already read and the place in them.
+        .task { if recipes == nil { await load() } }
         .refreshable { await load() }
         .cookbookNaming($naming) {
             // The version moved on: a second rename needs the cookbook as it is now.
             if let fresh = try? await library.api.cookbooks().first(where: { $0.id == cookbook.id }) {
-                title = fresh.title
+                current = fresh
             }
         }
+        .problemAlert($failure)
     }
 
+    /// Reads the cookbook again, as many recipes as are showing, so a refresh keeps the place.
     private func load() async {
         do {
-            let page = try await library.api.recipes(in: cookbook)
+            let page = try await library.api.recipes(in: cookbook, limit: min(200, max(40, recipes?.count ?? 0)))
             recipes = page.recipes
             total = page.total
             problem = nil
+        } catch is CancellationError {
         } catch {
             problem = error.localizedDescription
         }
@@ -230,7 +239,7 @@ struct CookbookScreen: View {
     private func remove(_ recipe: RecipeSummary) async {
         withAnimation { recipes?.removeAll { $0.id == recipe.id } }
         do { try await library.api.file([recipe.id], in: cookbook, false) } catch {
-            problem = error.localizedDescription
+            failure = error.localizedDescription
             await load()
         }
     }
@@ -255,6 +264,7 @@ private struct CookbookNamingAlert: ViewModifier {
     let done: () async -> Void
     @Environment(LibraryModel.self) private var library
     @State private var text = ""
+    @State private var failure: String?
 
     func body(content: Content) -> some View {
         content
@@ -270,6 +280,7 @@ private struct CookbookNamingAlert: ViewModifier {
             .onChange(of: naming?.id) {
                 if case .rename(let cookbook) = naming { text = cookbook.title } else { text = "" }
             }
+            .problemAlert($failure)
     }
 
     private var isNew: Bool { if case .new = naming { true } else { false } }
@@ -279,10 +290,15 @@ private struct CookbookNamingAlert: ViewModifier {
         let title = text.trimmingCharacters(in: .whitespaces)
         let action = naming
         Task {
-            switch action {
-            case .new: _ = try? await library.api.createCookbook(title: title, recipeIds: recipeIds)
-            case .rename(let cookbook): try? await library.api.rename(cookbook, to: title)
-            case nil: break
+            do {
+                switch action {
+                case .new: _ = try await library.api.createCookbook(title: title, recipeIds: recipeIds)
+                case .rename(let cookbook): try await library.api.rename(cookbook, to: title)
+                case nil: break
+                }
+            } catch is CancellationError {
+            } catch {
+                failure = error.localizedDescription
             }
             await done()
         }

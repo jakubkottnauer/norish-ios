@@ -57,8 +57,8 @@ final class ShareModel {
         // A page shared from a browser may carry a picture too; the page is the recipe.
         if let url = await Self.webPage(in: items) {
             await send(.page(url))
-        } else if case let files = await Self.imageFiles(in: items), !files.isEmpty {
-            let photos = await RecipePhotos.jpegs(files)
+        } else if Self.hasImages(items) {
+            let photos = await Self.photos(in: items)
             await send(photos.isEmpty ? nil : .photos(photos))
         } else {
             state = .nothing
@@ -120,18 +120,21 @@ final class ShareModel {
         return nil
     }
 
-    /// The shared images' files, as many as the server reads, in the order shared.
-    private static func imageFiles(in items: [NSExtensionItem]) async -> [Data] {
-        var files: [Data] = []
+    private static func hasImages(_ items: [NSExtensionItem]) -> Bool {
+        items.flatMap { $0.attachments ?? [] }.contains { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
+    }
+
+    /// The shared images as JPEGs, as many as the server reads, in the order shared. Each is read
+    /// from its file and scaled down before the next is touched, so only the small JPEGs are kept:
+    /// a few full-size originals would not fit in a Share extension's memory.
+    private static func photos(in items: [NSExtensionItem]) async -> [Data] {
+        var photos: [Data] = []
         for provider in items.flatMap({ $0.attachments ?? [] })
         where provider.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-            guard files.count < RecipePhotos.limit else { break }
-            let data = await withCheckedContinuation { (continuation: CheckedContinuation<Data?, Never>) in
-                _ = provider.loadDataRepresentation(for: .image) { data, _ in continuation.resume(returning: data) }
-            }
-            if let data { files.append(data) }
+            guard photos.count < RecipePhotos.limit else { break }
+            if let jpeg = await RecipePhotos.jpeg(from: provider) { photos.append(jpeg) }
         }
-        return files
+        return photos
     }
 
     private static func load<T: _ObjectiveCBridgeable>(_ type: T.Type, from provider: NSItemProvider) async -> T?

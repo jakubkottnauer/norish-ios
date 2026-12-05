@@ -142,11 +142,16 @@ struct RecipesScreen: View {
             }
             .fullScreenCover(isPresented: $showingCamera) {
                 CameraPicker { image in
-                    if let photo = RecipePhotos.jpeg(image) { imports.start(.photos([photo])) }
+                    // A full-size capture is resized and encoded off the main thread, so the
+                    // camera closes without a stall.
+                    Task {
+                        let photo = await Task.detached(priority: .userInitiated) { RecipePhotos.jpeg(image) }.value
+                        if let photo { imports.start(.photos([photo])) }
+                    }
                 }
                 .ignoresSafeArea()
             }
-            .task { await imports.checkAI() }
+            .task { await imports.checkAIOnce() }
         }
     }
 
@@ -231,13 +236,16 @@ private struct CategoryChips: View {
             : library.filter.category == category
         return Button {
             withAnimation(.snappy) {
-                library.filter.category = category
-                if category == nil { library.filter.favoritesOnly = false }
+                // One change, so one read.
+                var filter = library.filter
+                filter.category = category
+                if category == nil { filter.favoritesOnly = false }
+                library.filter = filter
             }
         } label: {
             HStack(spacing: 7) {
                 if let url = session.server.flatMap({ ServerAddress.resolve(image, against: $0) }) {
-                    RemoteImage(url: url) { Color.secondary.opacity(0.2) }
+                    RemoteImage(url: url, maxPixelSize: 96) { Color.secondary.opacity(0.2) }
                         .frame(width: 24, height: 24)
                         .clipShape(.circle)
                 }
@@ -314,10 +322,12 @@ private struct FilterMenu: View {
             if library.filter.refinements > 0 {
                 Divider()
                 Button("Clear filters", systemImage: "xmark.circle", role: .destructive) {
-                    library.filter.tags = []
-                    library.filter.maxMinutes = nil
-                    library.filter.minRating = nil
-                    library.filter.pantryOnly = false
+                    var filter = library.filter
+                    filter.tags = []
+                    filter.maxMinutes = nil
+                    filter.minRating = nil
+                    filter.pantryOnly = false
+                    library.filter = filter
                 }
             }
         } label: {

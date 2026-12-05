@@ -17,15 +17,22 @@ enum Keychain {
         return try? JSONDecoder().decode(Value.self, from: data)
     }
 
-    static func write(_ value: some Encodable, account: String) {
-        guard let data = try? JSONEncoder().encode(value) else { return }
+    /// Says whether the value was stored.
+    @discardableResult
+    static func write(_ value: some Encodable, account: String) -> Bool {
+        guard let data = try? JSONEncoder().encode(value) else { return false }
         let query = baseQuery(account)
         let attributes: [String: Any] = [
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]
-        if SecItemUpdate(query as CFDictionary, attributes as CFDictionary) == errSecItemNotFound {
-            SecItemAdd(query.merging(attributes) { $1 } as CFDictionary, nil)
+        switch SecItemUpdate(query as CFDictionary, attributes as CFDictionary) {
+        case errSecSuccess:
+            return true
+        case errSecItemNotFound:
+            return SecItemAdd(query.merging(attributes) { $1 } as CFDictionary, nil) == errSecSuccess
+        default:
+            return false
         }
     }
 

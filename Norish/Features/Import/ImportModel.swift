@@ -56,8 +56,23 @@ final class ImportModel {
     /// Whether the server's AI is on: it reads photos and plain text. Unknown until `checkAI()`.
     private(set) var canReadPhotos = false
 
+    /// Whether the answer is in: a failed check (offline, a server error) is tried again on
+    /// the next appearance rather than taking the photo imports away.
+    @ObservationIgnored private var knowsAI = false
+
     func checkAI() async {
-        canReadPhotos = (try? await api.aiEnabled()) ?? false
+        do {
+            canReadPhotos = try await api.aiEnabled()
+            knowsAI = true
+        } catch {
+            // Keep what was known.
+        }
+    }
+
+    /// Asks once per launch, not on every return to the Recipes screen.
+    func checkAIOnce() async {
+        guard !knowsAI else { return }
+        await checkAI()
     }
 
     func start(_ url: URL) { start(.page(url)) }

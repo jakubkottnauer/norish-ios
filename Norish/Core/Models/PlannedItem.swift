@@ -1,7 +1,7 @@
 import Foundation
 
 /// An entry in the household's meal plan (`calendar.listItems`): a recipe or a note on a day and slot.
-struct PlannedItem: Decodable, Identifiable, Hashable, Sendable {
+nonisolated struct PlannedItem: Decodable, Identifiable, Hashable, Sendable {
     let id: String
     let date: String
     let slot: Slot
@@ -46,14 +46,22 @@ struct PlannedItem: Decodable, Identifiable, Hashable, Sendable {
     }
 }
 
-enum DayKey {
+nonisolated enum DayKey {
+    /// The calendar day keys are read and written in: Gregorian whatever the device uses (a
+    /// Buddhist or Japanese calendar would make "2569-12-05"), in the device's time zone.
+    static var calendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        return calendar
+    }
+
     /// The server's day keys are "YYYY-MM-DD" in the household's calendar, compared as text.
-    static func string(_ date: Date, calendar: Calendar = .current) -> String {
+    static func string(_ date: Date, calendar: Calendar = DayKey.calendar) -> String {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
     }
 
-    static func date(_ key: String, calendar: Calendar = .current) -> Date? {
+    static func date(_ key: String, calendar: Calendar = DayKey.calendar) -> Date? {
         let parts = key.split(separator: "-").compactMap { Int($0) }
         guard parts.count == 3 else { return nil }
         return calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2]))

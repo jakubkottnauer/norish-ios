@@ -10,12 +10,19 @@ struct AddToPlanSheet: View {
     @State private var day = Calendar.current.startOfDay(for: .now)
     @State private var slot = PlannedItem.Slot.dinner
     @State private var saving = false
+    @State private var failure: String?
+
+    /// The days the Plan shows: something planned further out would be nowhere to be seen.
+    private var planned: ClosedRange<Date> {
+        let today = Calendar.current.startOfDay(for: .now)
+        return today...(Calendar.current.date(byAdding: .day, value: 13, to: today) ?? today)
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    DatePicker("Day", selection: $day, in: Calendar.current.startOfDay(for: .now)..., displayedComponents: .date)
+                    DatePicker("Day", selection: $day, in: planned, displayedComponents: .date)
                         .datePickerStyle(.graphical)
                 }
                 Section {
@@ -37,14 +44,19 @@ struct AddToPlanSheet: View {
                     Button("Add", systemImage: "checkmark", role: .confirm) {
                         saving = true
                         Task {
-                            await plan.add(recipeId: recipeId, on: day, slot: slot)
-                            dismiss()
+                            if await plan.add(recipeId: recipeId, on: day, slot: slot) {
+                                dismiss()
+                            } else {
+                                failure = plan.problem
+                                saving = false
+                            }
                         }
                     }
                     .disabled(saving)
                     .accessibilityIdentifier("plan-add")
                 }
             }
+            .problemAlert($failure, title: "Couldn't add to the plan")
         }
         .presentationDetents([.large])
     }
@@ -74,6 +86,11 @@ struct RecipePickerSheet: View {
     @State private var query = ""
     @State private var results: [RecipeSummary] = []
     @State private var loading = true
+    @State private var nextCursor: Int?
+    @State private var searchFailure: String?
+    /// A recipe is being planned: a second tap would plan it twice.
+    @State private var adding = false
+    @State private var failure: String?
 
     var body: some View {
         NavigationStack {
@@ -82,19 +99,29 @@ struct RecipePickerSheet: View {
                     SlotPicker(slot: $slot)
                 }
                 Section {
-                    if results.isEmpty && !loading {
+                    if let searchFailure {
+                        ContentUnavailableView("Couldn't search", systemImage: "exclamationmark.triangle", description: Text(searchFailure))
+                    } else if results.isEmpty && !loading {
                         ContentUnavailableView.search(text: query)
                     }
                     ForEach(results) { recipe in
                         Button {
+                            guard !adding else { return }
+                            adding = true
                             Task {
-                                await plan.add(recipeId: recipe.id, on: day, slot: slot)
-                                dismiss()
+                                if await plan.add(recipeId: recipe.id, on: day, slot: slot) {
+                                    dismiss()
+                                } else {
+                                    failure = plan.problem
+                                    adding = false
+                                }
                             }
                         } label: {
                             PickerRow(recipe: recipe)
                         }
                         .buttonStyle(.plain)
+                        .disabled(adding)
+                        .task { await loadMore(after: recipe) }
                     }
                 }
             }
@@ -111,12 +138,31 @@ struct RecipePickerSheet: View {
                 if !query.isEmpty { try? await Task.sleep(for: .milliseconds(250)) }
                 guard !Task.isCancelled else { return }
                 loading = true
-                if let page = try? await plan.api.recipes(search: query, limit: 60) {
+                do {
+                    let page = try await plan.api.recipes(search: query, limit: 60)
                     results = page.recipes
+                    nextCursor = page.nextCursor
+                    searchFailure = nil
+                    loading = false
+                } catch is CancellationError {
+                } catch {
+                    results = []
+                    searchFailure = error.localizedDescription
+                    loading = false
                 }
-                loading = false
             }
+            .problemAlert($failure, title: "Couldn't add to the plan")
         }
+    }
+
+    private func loadMore(after recipe: RecipeSummary) async {
+        let searched = query
+        guard recipe.id == results.last?.id, let cursor = nextCursor,
+              let page = try? await plan.api.recipes(search: searched, cursor: cursor, limit: 60),
+              searched == query, cursor == nextCursor else { return }
+        let held = Set(results.map(\.id))
+        results += page.recipes.filter { !held.contains($0.id) }
+        nextCursor = page.nextCursor
     }
 }
 
@@ -126,7 +172,7 @@ private struct PickerRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            RemoteImage(url: session.server.flatMap { ServerAddress.resolve(recipe.image, against: $0) }) {
+            RemoteImage(url: session.server.flatMap { ServerAddress.resolve(recipe.image, against: $0) }, maxPixelSize: 150) {
                 RecipePlaceholder(name: recipe.name)
             }
             .frame(width: 48, height: 48)
@@ -153,6 +199,8 @@ struct PlanNoteSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var text = ""
     @State private var slot = PlannedItem.Slot.dinner
+    @State private var saving = false
+    @State private var failure: String?
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -174,9 +222,10 @@ struct PlanNoteSheet: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save", systemImage: "checkmark", role: .confirm, action: save)
-                        .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                        .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || saving)
                 }
             }
+            .problemAlert($failure, title: "Couldn't save the note")
             .onAppear {
                 text = editing?.title ?? ""
                 focused = true
@@ -187,14 +236,21 @@ struct PlanNoteSheet: View {
 
     private func save() {
         let title = text.trimmingCharacters(in: .whitespaces)
-        guard !title.isEmpty else { return }
+        // Return then Save, or two taps, would add the note twice.
+        guard !title.isEmpty, !saving else { return }
+        saving = true
         Task {
-            if let editing {
+            let saved = if let editing {
                 await plan.rename(editing, to: title)
             } else {
                 await plan.add(recipeId: nil, title: title, on: day, slot: slot)
             }
-            dismiss()
+            if saved {
+                dismiss()
+            } else {
+                failure = plan.problem
+                saving = false
+            }
         }
     }
 }

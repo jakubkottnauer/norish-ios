@@ -107,6 +107,17 @@ final class RemindersSync {
         pending?.cancel()
         status = .off
         BackgroundRefresh.cancel()
+        // While off, either side may change freely; turning it on again starts afresh, merging
+        // and deleting nothing, rather than reading what was tidied away meanwhile as deletions.
+        Self.forgetSnapshots()
+        lastSynced = nil
+    }
+
+    /// Drops every pass's snapshot (on turning sync off, and on signing out).
+    static func forgetSnapshots(in defaults: UserDefaults = .standard) {
+        for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(Keys.snapshot + ".") {
+            defaults.removeObject(forKey: key)
+        }
     }
 
     func choose(_ id: String) {
@@ -138,7 +149,10 @@ final class RemindersSync {
 
     func loadLists() {
         guard hasAccess else { return }
+        // A list the app may not write to (a subscribed or read-only one) would never hold the
+        // reminders a pass makes.
         lists = store.calendars(for: .reminder)
+            .filter(\.allowsContentModifications)
             .map { ListOption(id: $0.calendarIdentifier, title: $0.title, source: $0.source.title) }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
@@ -147,6 +161,13 @@ final class RemindersSync {
 
     /// Runs a pass soon. Changes that come close together (a burst of realtime events, the
     /// Reminders notification for our own save) share one pass.
+    /// The list changed in Norish: a pass is due only if something a reminder shows changed
+    /// (a row's version bump, say, changes nothing in Reminders).
+    func groceriesChanged() {
+        guard isEnabled, signature() != lastSynced else { return }
+        schedule()
+    }
+
     func schedule() {
         guard isEnabled else { return }
         // Only the wait is cancelled: a pass under way finishes, its requests with it, and runs again.
@@ -192,20 +213,28 @@ final class RemindersSync {
         // Never against a list that did not load: an empty one would read as everything deleted.
         guard groceries.state == .loaded else { return }
         status = .syncing
+        let synced = signature()
 
-        let reminders = await Self.reminders(in: calendar, from: store)
+        // A fetch that failed says nothing about the list: read as empty, it would delete every grocery.
+        guard let reminders = await Self.reminders(in: calendar, from: store) else {
+            status = .failed(String(localized: "Couldn't read the Reminders list."))
+            return
+        }
         var base = snapshot
         var next: [String: Snapshot] = [:]
         var mine: [String: EKReminder] = [:]
         var strangers: [EKReminder] = []
         var changed = false
 
-        for reminder in reminders {
+        // Two devices that made a reminder for one grocery at once must keep the same one, or
+        // each removes the other's and the grocery reads as deleted: order by an identifier the
+        // reminder has on every device.
+        let ordered = reminders.sorted { Self.stableID(of: $0) < Self.stableID(of: $1) }
+        for reminder in ordered {
             if let id = groceryID(of: reminder) {
                 if mine[id] == nil {
                     mine[id] = reminder
                 } else {
-                    // Two devices made a reminder for one grocery at once: keep one.
                     try? store.remove(reminder, commit: false)
                     changed = true
                 }
@@ -215,23 +244,26 @@ final class RemindersSync {
         }
 
         var ticks: [(Grocery, Bool)] = []
-        var deletions: [Grocery] = []
+        var deletions: [(grocery: Grocery, before: Snapshot)] = []
         for grocery in groceries.items {
             let text = Self.text(for: grocery, recipe: groceries.recipeName(for: grocery))
             let before = base.removeValue(forKey: grocery.id)
             guard let reminder = mine.removeValue(forKey: grocery.id) else {
-                if before != nil {
+                if let before {
                     // Deleted in Reminders.
-                    deletions.append(grocery)
+                    deletions.append((grocery, before))
                 } else {
                     let reminder = EKReminder(eventStore: store)
                     reminder.calendar = calendar
                     apply(text, to: reminder)
                     reminder.url = link(to: grocery.id)
                     reminder.isCompleted = grocery.isDone
-                    try? store.save(reminder, commit: false)
-                    changed = true
-                    next[grocery.id] = Snapshot(text: text, isDone: grocery.isDone)
+                    // Only a reminder that was saved is recorded: one recorded but never made
+                    // would read as deleted in Reminders on the next pass.
+                    if (try? store.save(reminder, commit: false)) != nil {
+                        changed = true
+                        next[grocery.id] = Snapshot(text: text, isDone: grocery.isDone)
+                    }
                 }
                 continue
             }
@@ -250,8 +282,20 @@ final class RemindersSync {
                 apply(text, to: reminder)
                 changed = true
             }
-            if reminder.hasChanges { try? store.save(reminder, commit: false) }
+            if reminder.hasChanges, (try? store.save(reminder, commit: false)) == nil {
+                // Unrecorded, the pair is new to the next pass, which writes Norish's side again.
+                continue
+            }
             next[grocery.id] = Snapshot(text: text, isDone: isDone)
+        }
+
+        // Most of the open list gone from Reminders at once looks like a list that didn't sync
+        // rather than one a person cleared by hand: leave those groceries be, and let the next
+        // pass make their reminders again. Done lines may go (that is "clear completed").
+        let openGone = deletions.filter { !$0.grocery.isDone }
+        let openCount = groceries.items.lazy.filter { !$0.isDone }.count
+        if openGone.count >= 3, openGone.count * 2 > openCount {
+            deletions.removeAll { !$0.grocery.isDone }
         }
 
         // A reminder whose grocery is gone was deleted in Norish (or on another device).
@@ -285,10 +329,34 @@ final class RemindersSync {
         for (grocery, isDone) in ticks where !(await groceries.setDone(grocery, isDone)) {
             if let entry = next[grocery.id] { next[grocery.id] = Snapshot(text: entry.text, isDone: !isDone) }
         }
+        // A deletion the server refused stays recorded, so the next pass tries it again rather
+        // than making the reminder the person deleted again.
+        if !deletions.isEmpty, !(await groceries.delete(deletions.map(\.grocery))) {
+            for (grocery, before) in deletions { next[grocery.id] = before }
+        }
         snapshot = next
-        if !deletions.isEmpty { await groceries.delete(deletions) }
         if imported { await groceries.load() }
+        lastSynced = synced
         status = .synced(.now)
+    }
+
+    /// What reminders show of the list, to tell a change worth a pass from one that isn't.
+    private var lastSynced: Int?
+
+    private func signature() -> Int {
+        var hasher = Hasher()
+        for grocery in groceries.items {
+            hasher.combine(grocery.id)
+            hasher.combine(grocery.isDone)
+            hasher.combine(Self.text(for: grocery, recipe: groceries.recipeName(for: grocery)).title)
+            hasher.combine(groceries.recipeName(for: grocery))
+        }
+        return hasher.finalize()
+    }
+
+    /// The same on every device of the account (the CalDAV item's own id), where there is one.
+    private static func stableID(of reminder: EKReminder) -> String {
+        reminder.calendarItemExternalIdentifier ?? reminder.calendarItemIdentifier
     }
 
     // MARK: Pieces
@@ -345,12 +413,13 @@ final class RemindersSync {
 
     private struct Fetched: @unchecked Sendable { let reminders: [EKReminder] }
 
-    private static func reminders(in calendar: EKCalendar, from store: EKEventStore) async -> [EKReminder] {
+    /// The list's reminders, or nil when EventKit could not read them.
+    private static func reminders(in calendar: EKCalendar, from store: EKEventStore) async -> [EKReminder]? {
         let predicate = store.predicateForReminders(in: [calendar])
-        let fetched = await withCheckedContinuation { (continuation: CheckedContinuation<Fetched, Never>) in
-            store.fetchReminders(matching: predicate) { continuation.resume(returning: Fetched(reminders: $0 ?? [])) }
+        let fetched = await withCheckedContinuation { (continuation: CheckedContinuation<Fetched?, Never>) in
+            store.fetchReminders(matching: predicate) { continuation.resume(returning: $0.map(Fetched.init)) }
         }
-        return fetched.reminders
+        return fetched?.reminders
     }
 }
 

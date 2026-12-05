@@ -21,9 +21,20 @@ struct NutritionSection: View {
             }
         }
         .task(id: version) {
+            // The page moves this section between columns as its width changes, which starts it
+            // afresh: what was read for this version is kept, not read again.
+            let key = "\(recipeId)#\(version)"
+            if let held = Self.read[key] {
+                nutrition = held
+                return
+            }
             nutrition = try? await session.api?.nutrition(of: recipeId)
+            if let nutrition { Self.read[key] = nutrition }
         }
     }
+
+    /// The numbers read this launch, by recipe and version.
+    private static var read: [String: RecipeNutrition] = [:]
 
     private func content(_ nutrition: RecipeNutrition, _ per: RecipeNutrition.PerServing) -> some View {
         let workedOut = nutrition.source == .workedOut
@@ -118,7 +129,8 @@ struct NutritionSection: View {
             if !nutrition.leftOut.isEmpty {
                 DisclosureGroup(isExpanded: $showsLeftOut) {
                     VStack(alignment: .leading, spacing: 4) {
-                        ForEach(nutrition.leftOut, id: \.self) { line in
+                        // Two lines can match (salt twice, both "seasoning"), so by position.
+                        ForEach(Array(nutrition.leftOut.enumerated()), id: \.offset) { _, line in
                             Text("\(line.name) · \(line.why)")
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }

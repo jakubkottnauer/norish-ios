@@ -1,7 +1,7 @@
 import Foundation
 
 /// A line on the household's grocery list (`groceries.list`).
-struct Grocery: Codable, Identifiable, Hashable, Sendable {
+nonisolated struct Grocery: Codable, Identifiable, Hashable, Sendable {
     let id: String
     var name: String?
     var amount: Double?
@@ -25,7 +25,7 @@ struct Grocery: Codable, Identifiable, Hashable, Sendable {
 }
 
 /// How often a grocery comes back on the list once ticked off.
-struct RecurringGrocery: Decodable, Identifiable, Hashable, Sendable {
+nonisolated struct RecurringGrocery: Decodable, Identifiable, Hashable, Sendable {
     let id: String
     let version: Int
     let recurrenceRule: Repeat.Rule
@@ -34,7 +34,7 @@ struct RecurringGrocery: Decodable, Identifiable, Hashable, Sendable {
     var repeats: Repeat { Repeat(rule: recurrenceRule, interval: recurrenceInterval) }
 }
 
-struct Repeat: Hashable, Sendable {
+nonisolated struct Repeat: Hashable, Sendable {
     enum Rule: String, Codable, Sendable { case day, week, month, year }
     var rule: Rule
     var interval: Int
@@ -60,7 +60,7 @@ struct Repeat: Hashable, Sendable {
     }
 }
 
-struct GroceryList: Decodable, Sendable {
+nonisolated struct GroceryList: Decodable, Sendable {
     struct RecipeRef: Decodable, Hashable, Sendable {
         let recipeId: String
         let recipeName: String
@@ -82,13 +82,13 @@ struct GroceryList: Decodable, Sendable {
 
 /// A row of a mutation the server answers with `{success, stale}`: stale means someone else
 /// changed the row first, so the list should be read again.
-struct MutationResult: Decodable, Sendable {
+nonisolated struct MutationResult: Decodable, Sendable {
     let success: Bool
     let stale: Bool?
 }
 
 /// A Store from `stores.list`; only what the list needs to title a group.
-struct Store: Decodable, Identifiable, Hashable, Sendable {
+nonisolated struct Store: Decodable, Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     let sortOrder: Int?
@@ -96,7 +96,7 @@ struct Store: Decodable, Identifiable, Hashable, Sendable {
 
 /// A grocery line as typed ("2 kg potatoes"), split into amount, unit and name the way the web
 /// client does before it creates a repeating item (the server parses plain lines itself).
-struct GroceryText: Equatable {
+nonisolated struct GroceryText: Equatable {
     var name: String
     var amount: Double?
     var unit: String?

@@ -6,6 +6,7 @@ struct GroceriesScreen: View {
     @State private var showsReminders = false
     @State private var draft = ""
     @State private var editing: Grocery?
+    @State private var addProblem: String?
     @FocusState private var adding: Bool
 
     var body: some View {
@@ -85,6 +86,11 @@ struct GroceriesScreen: View {
                 if model.state == .loading { ProgressView() }
             }
             .safeAreaInset(edge: .bottom) { addBar }
+            .alert("Couldn't add that", isPresented: Binding(get: { addProblem != nil }, set: { if !$0 { addProblem = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: {
+                Text(addProblem ?? "")
+            }
         }
     }
 
@@ -124,7 +130,16 @@ struct GroceriesScreen: View {
         let text = draft
         draft = ""
         adding = true
-        Task { await model.add(text) }
+        Task {
+            do {
+                try await model.add(text)
+            } catch is CancellationError {
+            } catch {
+                // Give the text back, unless something else has been typed meanwhile.
+                if draft.isEmpty { draft = text }
+                addProblem = error.localizedDescription
+            }
+        }
     }
 }
 

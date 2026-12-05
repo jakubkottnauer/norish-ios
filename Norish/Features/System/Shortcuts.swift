@@ -1,5 +1,6 @@
 import AppIntents
 import Foundation
+import WidgetKit
 
 /// Siri, Shortcuts and Spotlight actions. Adding to the groceries and asking what's planned work
 /// without opening the app; the others open it where asked.
@@ -68,6 +69,8 @@ struct AddToGroceriesIntent: AppIntent {
         guard !text.isEmpty else { throw $item.needsValueError() }
         let api = try ShortcutAPI.make()
         _ = try await api.createGroceries([.init(name: text)])
+        // The groceries widget shows the list; it should show this line too.
+        WidgetCenter.shared.reloadAllTimelines()
         return .result(dialog: "Added \(text) to your groceries.")
     }
 }
@@ -139,11 +142,33 @@ struct RecipeQuery: EntityStringQuery {
     @MainActor
     func entities(for identifiers: [String]) async throws -> [RecipeEntity] {
         let api = try ShortcutAPI.make()
-        var found: [RecipeEntity] = []
-        for id in identifiers {
-            if let recipe = try? await api.recipe(id: id) { found.append(RecipeEntity(id: recipe.id, name: recipe.name)) }
+        // Side by side rather than one after another; a recipe that is gone is left out, but
+        // when none could be read (offline) that is the answer, not "not found".
+        var found: [String: RecipeEntity] = [:]
+        var failure: Error?
+        await withTaskGroup(of: Swift.Result<RecipeEntity, any Error>.self) { group in
+            for id in identifiers {
+                group.addTask {
+                    do {
+                        let recipe = try await api.recipe(id: id)
+                        return .success(RecipeEntity(id: recipe.id, name: recipe.name))
+                    } catch {
+                        return .failure(error)
+                    }
+                }
+            }
+            for await result in group {
+                switch result {
+                case .success(let entity): found[entity.id] = entity
+                case .failure(let error): failure = error
+                }
+            }
         }
-        return found
+        if found.isEmpty, let failure, !identifiers.isEmpty,
+           !{ if case APIError.server(let code, _, _) = failure { code == "NOT_FOUND" } else { false } }() {
+            throw failure
+        }
+        return identifiers.compactMap { found[$0] }
     }
 
     @MainActor

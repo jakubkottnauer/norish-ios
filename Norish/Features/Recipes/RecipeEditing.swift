@@ -198,13 +198,23 @@ struct RecipeEditorSheet: View {
     @FocusState private var focused: UUID?
     @FocusState private var minutesFocus: String?
 
+    /// The recipe as it was when editing began. The sheet's `recipe` follows the screen, which
+    /// reads the recipe again when someone else saves it; saving the draft against that newer
+    /// version would quietly overwrite their change instead of reporting it.
+    @State private var base: Recipe
+    /// The draft as it started, made once rather than on every keystroke.
+    @State private var original: RecipeDraft
+
     init(recipe: Recipe, saved: @escaping () async -> Void) {
         self.recipe = recipe
         self.saved = saved
-        _draft = State(initialValue: RecipeDraft(recipe))
+        let draft = RecipeDraft(recipe)
+        _draft = State(initialValue: draft)
+        _base = State(initialValue: recipe)
+        _original = State(initialValue: draft)
     }
 
-    private var changed: Bool { draft != RecipeDraft(recipe) }
+    private var changed: Bool { draft != original }
 
     var body: some View {
         NavigationStack {
@@ -320,7 +330,7 @@ struct RecipeEditorSheet: View {
         saving = true
         defer { saving = false }
         do {
-            let stale = try await library.api.update(recipe, with: draft.edit)
+            let stale = try await library.api.update(base, with: draft.edit)
             if stale {
                 problem = String(localized: "Someone else changed this recipe while you were editing. Close the editor to see their version, then edit again.")
                 return

@@ -8,29 +8,54 @@ struct PantryScreen: View {
     @State private var draft = ""
     @State private var problem: String?
     @State private var putOnList = 0
+    /// Foods being put on the list: a second tap before the list reloads would add them twice.
+    @State private var putting: Set<String> = []
     @FocusState private var typing: Bool
 
     private var typed: String { draft.trimmingCharacters(in: .whitespaces) }
 
-    private var shown: [PantryItem] {
-        let query = FoodName.fold(typed)
+    /// The kept foods matching what is typed, by their folded names (worked out once per food).
+    private func shown(matching query: String) -> [PantryItem] {
         guard !query.isEmpty else { return pantry.sorted }
-        return pantry.sorted.filter { FoodName.fold($0.displayName).contains(query) || FoodName.fold($0.name).contains(query) }
+        return pantry.sorted.filter { $0.names.contains { $0.contains(query) } }
     }
 
     /// Typed text that isn't already a kept food's name can be added.
-    private var canAdd: Bool {
-        !typed.isEmpty && !pantry.items.contains { FoodName.fold($0.displayName) == FoodName.fold(typed) }
+    private func canAdd(_ query: String) -> Bool {
+        !query.isEmpty && !pantry.items.contains { $0.names.contains(query) }
+    }
+
+    /// What the open grocery lines are, to tell at a glance which kept foods are on the list:
+    /// the same food, or, for a line the server hasn't read yet, the same name.
+    private var onTheList: (foods: Set<String>, names: Set<String>) {
+        var foods: Set<String> = []
+        var names: Set<String> = []
+        for grocery in groceries.open {
+            if let food = grocery.ingredientId {
+                foods.insert(food)
+            } else if let name = grocery.name.map(FoodName.fold), !name.isEmpty {
+                names.insert(name)
+            }
+        }
+        return (foods, names)
     }
 
     var body: some View {
+        let query = FoodName.fold(typed)
+        let shown = shown(matching: query)
+        let listed = onTheList
         List {
             if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             }
+            if case .failed(let message) = pantry.state {
+                Label(message, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
+            }
 
             Section {
-                ForEach(shown) { item in row(item) }
+                ForEach(shown) { item in
+                    row(item, onList: listed.foods.contains(item.ingredientId) || !item.names.isDisjoint(with: listed.names))
+                }
                     .onDelete { offsets in
                         let items = shown
                         Task { for offset in offsets { await pantry.remove(items[offset]) } }
@@ -46,7 +71,7 @@ struct PantryScreen: View {
             }
 
             let suggestions = pantry.suggestions.filter { suggestion in
-                typed.isEmpty || FoodName.fold(suggestion.displayName).contains(FoodName.fold(typed))
+                query.isEmpty || FoodName.fold(suggestion.displayName).contains(query)
             }
             if !suggestions.isEmpty {
                 Section("From your recipes") {
@@ -81,11 +106,11 @@ struct PantryScreen: View {
         .safeAreaInset(edge: .bottom) { field }
     }
 
-    private func row(_ item: PantryItem) -> some View {
+    private func row(_ item: PantryItem, onList: Bool) -> some View {
         HStack {
             Text(item.displayName)
             Spacer()
-            if groceries.items.contains(where: item.isOnTheList) {
+            if onList {
                 HStack(spacing: 4) {
                     Image(systemName: "checkmark")
                     Text("On the list")
@@ -94,14 +119,17 @@ struct PantryScreen: View {
                 .foregroundStyle(.secondary)
             } else {
                 Button("Put on the list", systemImage: "cart.badge.plus") {
+                    guard putting.insert(item.id).inserted else { return }
                     Task {
                         await run {
                             _ = try await groceries.create(named: item.displayName)
                             await groceries.load()
                             putOnList += 1
                         }
+                        putting.remove(item.id)
                     }
                 }
+                .disabled(putting.contains(item.id))
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
                 .accessibilityHint("You've run out: \(item.displayName) goes on the grocery list and stays in your pantry.")
@@ -123,7 +151,7 @@ struct PantryScreen: View {
                 .autocorrectionDisabled()
                 .onSubmit(add)
                 .accessibilityIdentifier("pantry-name")
-            if canAdd {
+            if canAdd(FoodName.fold(typed)) {
                 Button("Keep", systemImage: "plus.circle.fill", action: add)
                     .labelStyle(.iconOnly)
                     .font(.title3)
@@ -138,7 +166,7 @@ struct PantryScreen: View {
     }
 
     private func add() {
-        guard canAdd else { return }
+        guard canAdd(FoodName.fold(typed)) else { return }
         let name = typed
         draft = ""
         typing = true
@@ -169,11 +197,20 @@ struct AddRecipeToGroceriesSheet: View {
     @State private var saving = false
     @State private var problem: String?
 
-    private var lines: [RecipeIngredient] { recipe.orderedIngredients.filter { $0.heading == nil } }
-    private var toBuy: [RecipeIngredient] { lines.filter { pantry.covering($0) == nil } }
-    private var kept: [RecipeIngredient] { lines.filter { pantry.covering($0) != nil } }
+    /// The recipe's lines (not its headings), split once per update into those to buy and those
+    /// the pantry covers.
+    private var split: (toBuy: [RecipeIngredient], kept: [RecipeIngredient]) {
+        let lines = recipe.orderedIngredients.filter { $0.heading == nil }
+        var toBuy: [RecipeIngredient] = []
+        var kept: [RecipeIngredient] = []
+        for line in lines {
+            if pantry.covering(line) == nil { toBuy.append(line) } else { kept.append(line) }
+        }
+        return (toBuy, kept)
+    }
 
     var body: some View {
+        let (toBuy, kept) = split
         NavigationStack {
             List {
                 if !toBuy.isEmpty {
@@ -207,7 +244,8 @@ struct AddRecipeToGroceriesSheet: View {
             .task {
                 await pantry.load()
                 if !ready {
-                    chosen = Set(toBuy.map(\.id))
+                    // Keep anything ticked while the pantry loaded.
+                    chosen.formUnion(split.toBuy.map(\.id))
                     ready = true
                 }
             }

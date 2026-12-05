@@ -7,17 +7,49 @@ import UserNotifications
 /// another tab, and with the app closed, when a notification says it is done.
 @Observable
 final class TimerCenter {
-    private(set) var timers: [CookTimer] = []
+    private(set) var timers: [CookTimer] = [] {
+        didSet { save() }
+    }
+    private let defaults: UserDefaults
 
-    /// Timers outlive the app on the Lock Screen, so a relaunched app takes up the ones still shown.
-    init() {
-        timers = Activity<CookTimerAttributes>.activities.map { activity in
+    /// Timers outlive the app, so a relaunched app takes up the ones it saved and any still shown
+    /// on the Lock Screen (Live Activities may be off, or the activity swiped away, while the
+    /// notification still rings).
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        let live = Activity<CookTimerAttributes>.activities.map { activity in
             CookTimer(
                 id: activity.attributes.timerId, label: activity.attributes.label,
                 recipe: activity.attributes.recipe, ends: activity.content.state.ends
             )
         }
-        .sorted { $0.ends < $1.ends }
+        timers = Self.restored(saved: Self.saved(in: defaults), live: live)
+        save()
+    }
+
+    /// A finished timer stays, as a "Done" pill, until it is dismissed; one that finished this long
+    /// ago is not brought back on launch.
+    static let keepFinished: TimeInterval = 4 * 60 * 60
+    private static let key = "cookTimers"
+
+    /// The saved timers and the Live Activities' together, soonest first; the system's copy wins.
+    static func restored(saved: [CookTimer], live: [CookTimer], now: Date = .now) -> [CookTimer] {
+        var byId: [UUID: CookTimer] = [:]
+        for timer in saved where timer.ends > now.addingTimeInterval(-keepFinished) { byId[timer.id] = timer }
+        for timer in live { byId[timer.id] = timer }
+        return byId.values.sorted { $0.ends < $1.ends }
+    }
+
+    private static func saved(in defaults: UserDefaults) -> [CookTimer] {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([CookTimer].self, from: $0) } ?? []
+    }
+
+    private func save() {
+        if timers.isEmpty {
+            defaults.removeObject(forKey: Self.key)
+        } else if let data = try? JSONEncoder().encode(timers) {
+            defaults.set(data, forKey: Self.key)
+        }
     }
 
     /// `label` is short, for the pill ("Step 4"); `recipe` joins it in the notification.
@@ -28,13 +60,23 @@ final class TimerCenter {
         showOnLockScreen(timer)
     }
 
-    func stop(_ timer: CookTimer) {
+    /// Ends the timer; the returned task finishes once its Live Activity is gone too.
+    @discardableResult
+    func stop(_ timer: CookTimer) -> Task<Void, Never> {
+        defer { removeNotification(timer) }
         timers.removeAll { $0.id == timer.id }
-        Task {
+        return Task {
             for activity in Activity<CookTimerAttributes>.activities where activity.attributes.timerId == timer.id {
                 await activity.end(nil, dismissalPolicy: .immediate)
             }
         }
+    }
+
+    private func isRunning(_ timer: CookTimer) -> Bool {
+        timers.contains { $0.id == timer.id }
+    }
+
+    private func removeNotification(_ timer: CookTimer) {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [timer.id.uuidString])
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [timer.id.uuidString])
     }
@@ -63,6 +105,9 @@ final class TimerCenter {
     private func notify(_ timer: CookTimer) async {
         let center = UNUserNotificationCenter.current()
         guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
+        // The first time, that waits on the permission prompt; a timer stopped meanwhile gets no
+        // notification, as `stop` had nothing to take away yet.
+        guard isRunning(timer) else { return }
         let content = UNMutableNotificationContent()
         content.title = String(localized: "Timer done")
         content.body = [timer.recipe, timer.label].compactMap { $0 }.joined(separator: " · ")
@@ -70,6 +115,8 @@ final class TimerCenter {
         content.interruptionLevel = .timeSensitive
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, timer.ends.timeIntervalSinceNow), repeats: false)
         try? await center.add(UNNotificationRequest(identifier: timer.id.uuidString, content: content, trigger: trigger))
+        // Stopped while it was being added: take it away again.
+        if !isRunning(timer) { removeNotification(timer) }
     }
 }
 
@@ -84,7 +131,7 @@ final class TimerNotificationDelegate: NSObject, UNUserNotificationCenterDelegat
     }
 }
 
-struct CookTimer: Identifiable, Hashable {
+struct CookTimer: Identifiable, Hashable, Codable {
     var id = UUID()
     let label: String
     var recipe: String?

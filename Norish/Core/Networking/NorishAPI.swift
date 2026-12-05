@@ -1,7 +1,7 @@
 import Foundation
 
 /// The procedures the app calls, typed. Each maps one-to-one onto a Norish tRPC procedure.
-struct NorishAPI: Sendable {
+nonisolated struct NorishAPI: Sendable {
     let client: TRPCClient
 
     // MARK: Recipes
@@ -464,7 +464,7 @@ extension Session {
 
 // MARK: Pantry
 
-extension NorishAPI {
+nonisolated extension NorishAPI {
     /// Every food the household keeps at home.
     func pantry() async throws -> [PantryItem] {
         try await client.query("pantry.list")
@@ -499,7 +499,7 @@ extension NorishAPI {
 
 // MARK: Household
 
-extension NorishAPI {
+nonisolated extension NorishAPI {
     func household() async throws -> HouseholdInfo {
         try await client.query("households.get")
     }
@@ -550,7 +550,7 @@ extension NorishAPI {
 
 // MARK: Nutrition
 
-extension NorishAPI {
+nonisolated extension NorishAPI {
     func nutrition(of recipeId: String) async throws -> RecipeNutrition {
         struct Input: Encodable, Sendable { let id: String }
         return try await client.query("recipes.nutrition", input: Input(id: recipeId))

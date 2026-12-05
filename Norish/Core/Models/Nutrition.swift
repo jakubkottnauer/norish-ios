@@ -2,7 +2,7 @@ import Foundation
 
 /// A recipe's nutrition per serving (`recipes.nutrition`): its own numbers, else a total the
 /// server worked out from its ingredient lines for the reader's household.
-struct RecipeNutrition: Decodable, Sendable {
+nonisolated struct RecipeNutrition: Decodable, Sendable {
     enum Source: String, Decodable, Sendable { case supplied, workedOut = "worked-out", none }
 
     struct PerServing: Decodable, Sendable {

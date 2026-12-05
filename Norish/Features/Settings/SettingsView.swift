@@ -11,7 +11,7 @@ struct SettingsView: View {
             Form {
                 Section {
                     HStack(spacing: 14) {
-                        RemoteImage(url: session.server.flatMap { ServerAddress.resolve(me?.image, against: $0) }) {
+                        RemoteImage(url: session.server.flatMap { ServerAddress.resolve(me?.image, against: $0) }, maxPixelSize: 180) {
                             Image(systemName: "person.crop.circle.fill")
                                 .resizable()
                                 .foregroundStyle(.tint)

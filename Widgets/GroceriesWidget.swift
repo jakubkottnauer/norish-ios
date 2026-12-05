@@ -37,8 +37,10 @@ struct GroceriesProvider: TimelineProvider {
 
     func getTimeline(in context: Context, completion: @escaping @Sendable (Timeline<GroceriesEntry>) -> Void) {
         Task {
-            let entry = GroceriesEntry(date: .now, groceries: await WidgetData.groceriesToBuy())
-            completion(Timeline(entries: [entry], policy: .after(.now.addingTimeInterval(30 * 60))))
+            let now = Date.now
+            let entry = GroceriesEntry(date: now, groceries: await WidgetData.groceriesToBuy())
+            let next = Calendar.current.date(byAdding: .minute, value: 30, to: now) ?? now.addingTimeInterval(30 * 60)
+            completion(Timeline(entries: [entry], policy: .after(next)))
         }
     }
 }
@@ -51,7 +53,7 @@ struct GroceriesWidgetView: View {
         switch entry.groceries {
         case .signedOut: Message(text: "Sign in to Norish to see your groceries.")
         case .failed: Message(text: "Couldn't reach your Norish server.")
-        case .loaded(let items):
+        case .loaded(let items, let asOf):
             switch family {
             case .accessoryCircular:
                 ZStack {
@@ -71,7 +73,7 @@ struct GroceriesWidgetView: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             default:
-                list(items)
+                list(items, asOf: asOf)
             }
         }
     }
@@ -84,7 +86,7 @@ struct GroceriesWidgetView: View {
         }
     }
 
-    private func list(_ items: [WidgetData.Grocery]) -> some View {
+    private func list(_ items: [WidgetData.Grocery], asOf: Date?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Groceries")
@@ -100,6 +102,7 @@ struct GroceriesWidgetView: View {
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 Spacer()
+                AsOf(date: asOf)
             } else {
                 let shown = Array(items.prefix(limit))
                 let columns = family == .systemSmall ? 1 : 2
@@ -119,9 +122,15 @@ struct GroceriesWidgetView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                if items.count > limit {
-                    Text("+\(items.count - limit) more").font(.caption2).foregroundStyle(.secondary)
+                HStack {
+                    if items.count > limit {
+                        Text("+\(items.count - limit) more")
+                    }
+                    Spacer(minLength: 0)
+                    AsOf(date: asOf)
                 }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

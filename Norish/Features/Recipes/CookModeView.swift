@@ -188,18 +188,36 @@ private struct StepPage: View {
     }
 }
 
-/// Durations written into a step, in minutes: "10 minutes", "1 hour", "8–10 mins" (the longer end).
+/// Durations written into a step, in minutes: "10 minutes", "1 hour", "8–10 mins" (the longer
+/// end), "1.5 hours", "1 1/2 hours". A unit must end its word: "2 minced cloves" is no timer.
 enum StepDuration {
+    private static let pattern = /(\d+(?:[.,]\d+)?(?:\s+\d+\/\d+|\/\d+)?)(?:\s*[–-]\s*(\d+(?:[.,]\d+)?(?:\s+\d+\/\d+|\/\d+)?))?\s*(hours?|hrs?|h|minutes?|mins?|m)\b/
+
     static func find(in text: String) -> [Int] {
-        let pattern = /(\d+)(?:\s*[–-]\s*(\d+))?\s*(hours?|hrs?|h\b|minutes?|mins?|m\b)/
         var found: [Int] = []
         for match in text.matches(of: pattern.ignoresCase()) {
-            guard let low = Int(match.1) else { continue }
-            let value = match.2.flatMap { Int($0) } ?? low
-            let minutes = match.3.lowercased().hasPrefix("h") ? value * 60 : value
+            guard let low = number(String(match.1)) else { continue }
+            let value = match.2.flatMap { number(String($0)) } ?? low
+            let minutes = Int((match.3.lowercased().hasPrefix("h") ? value * 60 : value).rounded())
             if minutes > 0, minutes <= 24 * 60, !found.contains(minutes) { found.append(minutes) }
         }
         return found
+    }
+
+    /// "1.5", "1,5", "1/2", "1 1/2".
+    private static func number(_ text: String) -> Double? {
+        var total = 0.0
+        for part in text.split(separator: " ") {
+            let pieces = part.split(separator: "/")
+            if pieces.count == 2 {
+                guard let a = Double(pieces[0]), let b = Double(pieces[1]), b != 0 else { return nil }
+                total += a / b
+            } else {
+                guard let value = Double(part.replacingOccurrences(of: ",", with: ".")) else { return nil }
+                total += value
+            }
+        }
+        return total
     }
 }
 

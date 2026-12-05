@@ -11,36 +11,26 @@ struct MainTabs: View {
     enum TabID: Hashable { case recipes, groceries, plan, search, cookbooks, pantry }
 
     @State private var selection = TabID.recipes
-    @State private var library: LibraryModel
-    @State private var groceries: GroceriesModel
-    @State private var plan: PlanModel
-    @State private var pantry: PantryModel
     @State private var chrome = ChromeState()
-    @State private var imports: ImportModel
-    @State private var reminders: RemindersSync
-    @State private var timers = TimerCenter()
-    @State private var live: LiveSync?
+    @State private var shortcutRecipes: Set<String> = []
+    private let models: AppModels
     private let route = AppRoute.shared
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    init(api: NorishAPI) {
-        let library = LibraryModel(api: api)
-        let groceries = GroceriesModel(api: api)
-        let plan = PlanModel(api: api)
-        let pantry = PantryModel(api: api)
-        _pantry = State(initialValue: pantry)
-        _library = State(initialValue: library)
-        _groceries = State(initialValue: groceries)
-        _plan = State(initialValue: plan)
-        _imports = State(initialValue: ImportModel(api: RecipeImportAPI(client: api.client), library: library))
-        _reminders = State(initialValue: RemindersSync(groceries: groceries, server: api.client.server))
-        if let credential = api.client.credential {
-            _live = State(initialValue: LiveSync(
-                server: api.client.server, credential: credential,
-                library: library, groceries: groceries, plan: plan, pantry: pantry
-            ))
-        }
+    private var library: LibraryModel { models.library }
+    private var groceries: GroceriesModel { models.groceries }
+    private var plan: PlanModel { models.plan }
+    private var pantry: PantryModel { models.pantry }
+    private var imports: ImportModel { models.imports }
+    private var reminders: RemindersSync { models.reminders }
+    private var timers: TimerCenter { models.timers }
+    private var live: LiveSync? { models.live }
+
+    /// Takes models built once per sign-in (`AppModels`), not built here: a view's init runs on
+    /// every parent update, and each run would make, then drop, a Reminders store and a socket.
+    init(models: AppModels) {
+        self.models = models
         #if DEBUG
         if let tab = DebugLaunch.tab { _selection = State(initialValue: tab) }
         #endif
@@ -99,10 +89,16 @@ struct MainTabs: View {
             }
         }
         #endif
-        .onChange(of: groceries.items) { reminders.schedule() }
+        .onChange(of: groceries.items) { reminders.groceriesChanged() }
+        // Only what is new or changed goes to Spotlight; the shortcuts' recipe list is
+        // refreshed when the set of recipes changes, not on every page or refresh.
         .onChange(of: library.recipes) { _, recipes in
             RecipeSpotlight.index(recipes)
-            NorishShortcuts.updateAppShortcutParameters()
+            let ids = Set(recipes.prefix(40).map(\.id))
+            if ids != shortcutRecipes {
+                shortcutRecipes = ids
+                NorishShortcuts.updateAppShortcutParameters()
+            }
         }
         // A window that narrows (split view, the iPhone Duo folding) loses the sidebar-only tabs.
         .onChange(of: sizeClass) { _, size in
@@ -123,6 +119,8 @@ struct MainTabs: View {
                 live?.start()
                 reminders.schedule()
                 timers.markFinished()
+                // Left open past midnight: the plan's days start yesterday.
+                if plan.isOutOfDate { Task { await plan.loadWeek() } }
             } else if phase == .background {
                 live?.stop()
                 // The widgets show the list and the plan as the app last saw them.
@@ -130,6 +128,43 @@ struct MainTabs: View {
                 if reminders.isEnabled { BackgroundRefresh.schedule() }
             }
         }
+    }
+}
+
+/// Everything a signed-in app keeps for as long as that sign-in lasts.
+final class AppModels {
+    let server: URL
+    let credential: Credential?
+    let library: LibraryModel
+    let groceries: GroceriesModel
+    let plan: PlanModel
+    let pantry: PantryModel
+    let imports: ImportModel
+    let reminders: RemindersSync
+    let timers = TimerCenter()
+    let live: LiveSync?
+
+    init(api: NorishAPI) {
+        let library = LibraryModel(api: api)
+        let groceries = GroceriesModel(api: api)
+        let plan = PlanModel(api: api)
+        let pantry = PantryModel(api: api)
+        server = api.client.server
+        credential = api.client.credential
+        self.library = library
+        self.groceries = groceries
+        self.plan = plan
+        self.pantry = pantry
+        imports = ImportModel(api: RecipeImportAPI(client: api.client), library: library)
+        reminders = RemindersSync(groceries: groceries, server: api.client.server)
+        live = api.client.credential.flatMap {
+            LiveSync(server: api.client.server, credential: $0,
+                     library: library, groceries: groceries, plan: plan, pantry: pantry)
+        }
+    }
+
+    func belongs(to state: Session.State) -> Bool {
+        state == .signedIn(server: server, credential: credential ?? .apiKey(""))
     }
 }
 

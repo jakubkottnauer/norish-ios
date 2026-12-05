@@ -27,6 +27,7 @@ final class RealtimeClient {
     private(set) var status = Status.idle
 
     private let url: URL
+    private let server: URL
     private let credential: Credential
     private var task: URLSessionWebSocketTask?
     private var subscriptions: [Int: Subscription] = [:]
@@ -49,6 +50,7 @@ final class RealtimeClient {
         components.fragment = nil
         guard let url = components.url else { return nil }
         self.url = url
+        self.server = server
         self.credential = credential
     }
 
@@ -118,8 +120,10 @@ final class RealtimeClient {
         task = nil
         switch code {
         case 4401:
-            // The server refused the credential: stop until the app signs in again.
+            // The server refused the credential: stop until the app signs in again, and let the
+            // session check whether it has ended.
             status = .signedOut
+            NotificationCenter.default.post(name: .norishUnauthorized, object: server)
         default:
             // 4000 (the household changed), 1012 (server restart), or the network: try again.
             scheduleReconnect()

@@ -159,7 +159,7 @@ private struct PlannedRow: View {
 
     var body: some View {
         let row = HStack(spacing: 12) {
-            RemoteImage(url: session.server.flatMap { ServerAddress.resolve(item.recipeImage, against: $0) }) {
+            RemoteImage(url: session.server.flatMap { ServerAddress.resolve(item.recipeImage, against: $0) }, maxPixelSize: 170) {
                 if item.isRecipe {
                     RecipePlaceholder(name: item.displayTitle)
                 } else {
@@ -223,6 +223,9 @@ struct TonightAccessory: View {
             .buttonStyle(.plain)
             .sheet(item: $opened) { link in
                 NavigationStack { RecipeDetailView(id: link.id, preview: nil) }
+                    // A recipe opened here must not tell the tab bar a recipe is open: that
+                    // turns off this accessory, which takes its sheet down with it.
+                    .environment(ChromeState())
             }
         }
     }

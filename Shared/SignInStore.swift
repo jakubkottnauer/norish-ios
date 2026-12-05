@@ -18,7 +18,9 @@ enum SignInStore {
         Keychain.read(account)
     }
 
-    static func save(_ signIn: StoredSignIn) {
+    /// Says whether the sign-in was stored (the extensions and the next launch read it there).
+    @discardableResult
+    static func save(_ signIn: StoredSignIn) -> Bool {
         Keychain.write(signIn, account: account)
     }
 

@@ -69,6 +69,8 @@ final class LiveSync {
                         library.recipeChanged(one.recipe.id)
                     } else if let many = try? JSONDecoder().decode(RecipeIds.self, from: data) {
                         many.ids.forEach(library.recipeChanged)
+                        // Gone from the library, so from Spotlight too.
+                        if path == "recipes.onDeleted" { RecipeSpotlight.forget(many.ids) }
                     }
                 }
                 refetch("recipes") { await $0.library.load() }

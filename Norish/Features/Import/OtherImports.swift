@@ -76,13 +76,28 @@ struct PasteImportSheet: View {
 }
 
 extension RecipePhotos {
-    /// The photos picked, as JPEGs in the order picked.
+    /// The photos picked, as JPEGs in the order picked. Each is read from its file and scaled down
+    /// before the next is loaded, so the full-size originals never pile up in memory.
     static func load(_ items: [PhotosPickerItem]) async -> [Data] {
-        var files: [Data] = []
+        var photos: [Data] = []
         for item in items.prefix(limit) {
-            if let data = try? await item.loadTransferable(type: Data.self) { files.append(data) }
+            if let photo = try? await item.loadTransferable(type: PickedPhoto.self) { photos.append(photo.jpeg) }
         }
-        return await jpegs(files)
+        return photos
+    }
+
+    /// A picked photo, received as a file and made into a JPEG while the file is still there.
+    nonisolated struct PickedPhoto: Transferable {
+        let jpeg: Data
+
+        static var transferRepresentation: some TransferRepresentation {
+            FileRepresentation(importedContentType: .image) { received in
+                guard let jpeg = RecipePhotos.jpeg(contentsOf: received.file) else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                return PickedPhoto(jpeg: jpeg)
+            }
+        }
     }
 }
 
