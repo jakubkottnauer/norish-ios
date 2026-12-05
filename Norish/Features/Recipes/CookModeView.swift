@@ -14,7 +14,7 @@ struct CookModeView: View {
     /// Wide enough, the ingredients stay on screen beside the step instead of in a sheet.
     @State private var width: CGFloat = 0
 
-    private var isWide: Bool { width >= 720 }
+    private var isWide: Bool { width >= 640 }
 
     private var steps: [CookStep] { CookStep.build(recipe.orderedSteps) }
 
@@ -30,7 +30,7 @@ struct CookModeView: View {
                             .padding(.top, 8)
                         CookIngredientsList(recipe: recipe, scale: scale)
                     }
-                    .frame(width: width >= 1000 ? 360 : 300)
+                    .frame(width: width >= 1000 ? 360 : width >= 760 ? 300 : 260)
                     Divider().ignoresSafeArea()
                 }
                 TabView(selection: $index) {

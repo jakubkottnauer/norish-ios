@@ -31,8 +31,13 @@ struct RecipeDetailView: View {
     /// The width the recipe has. Wide enough (iPad, the open iPhone Duo, a wide split view), the
     /// ingredients sit beside the method, as on a cookbook spread.
     @State private var width: CGFloat = 0
+    /// The height too: a short landscape screen (the open iPhone Duo) gets a shorter photo.
+    @State private var height: CGFloat = 0
+    @State private var onScreen = false
 
-    private var isWide: Bool { width >= 720 }
+    private var isWide: Bool { width >= 640 }
+    /// The ingredient column: narrower on the open iPhone Duo and the iPad mini than on a big iPad.
+    private var sideColumn: CGFloat { width >= 1000 ? 380 : width >= 760 ? 300 : 260 }
 
     private var name: String { recipe?.name ?? preview?.name ?? "" }
     private var baseServings: Int { max(recipe?.servings ?? preview?.servings ?? 1, 1) }
@@ -43,7 +48,7 @@ struct RecipeDetailView: View {
             VStack(alignment: .leading, spacing: 0) {
                 hero
                 VStack(alignment: .leading, spacing: 0) { content }
-                    .padding(.horizontal, isWide ? 40 : 20)
+                    .padding(.horizontal, width >= 900 ? 40 : isWide ? 28 : 20)
                     .padding(.top, isWide ? 28 : 20)
                     .padding(.bottom, 120)
                     // Lines stay a readable length on the widest screens.
@@ -51,9 +56,13 @@ struct RecipeDetailView: View {
                     .frame(maxWidth: .infinity)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { new in
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { new in
             // Whole points only: the layout must not chase its own fractions.
-            if abs(new - width) >= 1 { width = new.rounded() }
+            if abs(new.width - width) >= 1 { width = new.width.rounded() }
+            if abs(new.height - height) >= 1 { height = new.height.rounded() }
+            // Resizing (unfolding, a split view) can rebuild the tabs, whose root then reports
+            // itself back on screen: say again, after it, that this recipe is still open.
+            if onScreen { Task { chrome.opened(chromeToken) } }
         }
         .ignoresSafeArea(edges: .top)
         .scrollEdgeEffectStyle(.soft, for: .top)
@@ -63,8 +72,14 @@ struct RecipeDetailView: View {
         // Reads again when someone else edits this recipe.
         .task(id: library.revision(of: id)) { await load() }
         // The recipe gets the whole screen: the tab's root hides the tab bar and accessory.
-        .onAppear { chrome.opened(chromeToken) }
-        .onDisappear { chrome.closed(chromeToken) }
+        .onAppear {
+            onScreen = true
+            chrome.opened(chromeToken)
+        }
+        .onDisappear {
+            onScreen = false
+            chrome.closed(chromeToken)
+        }
         .fullScreenCover(isPresented: $cooking) {
             if let recipe { CookModeView(recipe: recipe, scale: scale) }
         }
@@ -88,6 +103,11 @@ struct RecipeDetailView: View {
         session.server.flatMap { ServerAddress.resolve(recipe?.heroImage ?? preview?.image, against: $0) }
     }
 
+    private var heroHeight: CGFloat {
+        let tall: CGFloat = isWide ? 460 : 380
+        return height > 0 ? min(tall, max(240, height * 0.45)) : tall
+    }
+
     private var hero: some View {
         GeometryReader { proxy in
             let pull = max(proxy.frame(in: .scrollView).minY, 0)
@@ -100,7 +120,7 @@ struct RecipeDetailView: View {
             .backgroundExtensionEffect()
             .offset(y: -pull)
         }
-        .frame(height: isWide ? 460 : 380)
+        .frame(height: heroHeight)
     }
 
     // MARK: Content
@@ -123,12 +143,12 @@ struct RecipeDetailView: View {
         }
 
         if let recipe, isWide {
-            HStack(alignment: .top, spacing: 48) {
+            HStack(alignment: .top, spacing: width >= 900 ? 48 : 32) {
                 VStack(alignment: .leading, spacing: 0) {
                     ingredients(recipe)
                     NutritionSection(recipeId: recipe.id, version: recipe.version)
                 }
-                .frame(width: width >= 1000 ? 380 : 300)
+                .frame(width: sideColumn)
                 VStack(alignment: .leading, spacing: 0) {
                     if !recipe.watchable.isEmpty {
                         videos(recipe)

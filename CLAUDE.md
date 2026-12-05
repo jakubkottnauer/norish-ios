@@ -38,7 +38,7 @@ make admin), sign-in
 (password, API key, OIDC/OAuth providers).
 
 iPad and the open iPhone Duo: a sidebar (Cookbooks and Pantry are sidebar-only tabs), a two-column recipe page
-and cook mode from 720 points wide, the plan's days in columns, and lists kept to a readable width
+and cook mode from 640 points wide (the open Duo's inner screen is 669), the plan's days in columns, and lists kept to a readable width
 (`readableWidth()`). Layouts follow the width they are given, not the device.
 
 iOS-only, with no web counterpart: cook timers as Live Activities (Lock Screen, Dynamic Island),
