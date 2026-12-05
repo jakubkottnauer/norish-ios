@@ -157,10 +157,7 @@ struct RecipesScreen: View {
             }
             ForEach(library.recipes) { recipe in
                 NavigationLink(value: recipe) {
-                    RecipeCard(recipe: recipe, size: tileSize)
-                        .matchedTransitionSource(id: recipe.id, in: zoom) {
-                            $0.clipShape(.rect(cornerRadius: tileSize.cornerRadius))
-                        }
+                    RecipeCard(recipe: recipe, size: tileSize, zoom: zoom)
                 }
                 .buttonStyle(.plain)
                 .task { await library.loadMore(after: recipe) }
@@ -345,6 +342,16 @@ enum TileSize: String, CaseIterable, Identifiable {
     var cornerRadius: CGFloat { self == .large ? 24 : 16 }
 }
 
+private extension View {
+    @ViewBuilder func zoomSource(_ id: String, in zoom: Namespace.ID?, cornerRadius: CGFloat) -> some View {
+        if let zoom {
+            matchedTransitionSource(id: id, in: zoom) { $0.clipShape(.rect(cornerRadius: cornerRadius)) }
+        } else {
+            self
+        }
+    }
+}
+
 /// Opens a recipe known only by id (from the plan or a grocery line).
 struct RecipeLink: Hashable {
     let id: String
@@ -353,6 +360,9 @@ struct RecipeLink: Hashable {
 struct RecipeCard: View {
     let recipe: RecipeSummary
     var size = TileSize.large
+    /// Where the recipe page zooms from: the photo alone, since the source's clip shape would
+    /// also cut the corners off the title under it.
+    var zoom: Namespace.ID?
     @Environment(Session.self) private var session
     @Environment(LibraryModel.self) private var library
 
@@ -390,6 +400,7 @@ struct RecipeCard: View {
                             .accessibilityLabel("Favorite")
                     }
                 }
+                .zoomSource(recipe.id, in: zoom, cornerRadius: size.cornerRadius)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(recipe.name)
