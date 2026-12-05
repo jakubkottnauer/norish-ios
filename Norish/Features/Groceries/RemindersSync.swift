@@ -411,13 +411,17 @@ final class RemindersSync {
         "\(Keys.snapshot).\(server.host() ?? server.absoluteString).\(listID ?? "")"
     }
 
-    private struct Fetched: @unchecked Sendable { let reminders: [EKReminder] }
+    /// Made on EventKit's own queue, so it must not belong to the main actor (the module's
+    /// default): a main-actor initializer called there traps.
+    private nonisolated struct Fetched: @unchecked Sendable { let reminders: [EKReminder] }
 
     /// The list's reminders, or nil when EventKit could not read them.
     private static func reminders(in calendar: EKCalendar, from store: EKEventStore) async -> [EKReminder]? {
         let predicate = store.predicateForReminders(in: [calendar])
         let fetched = await withCheckedContinuation { (continuation: CheckedContinuation<Fetched?, Never>) in
-            store.fetchReminders(matching: predicate) { continuation.resume(returning: $0.map(Fetched.init)) }
+            store.fetchReminders(matching: predicate) { @Sendable reminders in
+                continuation.resume(returning: reminders.map { Fetched(reminders: $0) })
+            }
         }
         return fetched?.reminders
     }
