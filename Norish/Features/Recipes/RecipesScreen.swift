@@ -113,6 +113,12 @@ struct RecipesScreen: View {
             .navigationDestination(for: RecipeLink.self) { link in
                 RecipeDetailView(id: link.id, preview: nil)
             }
+            .navigationDestination(for: CookbookRoute.self) { route in
+                switch route {
+                case .all: CookbooksScreen()
+                case .one(let cookbook): CookbookScreen(cookbook: cookbook)
+                }
+            }
             .sheet(isPresented: $showingSettings) { SettingsView() }
             .sheet(isPresented: $showingImport) { ImportSheet() }
             .sheet(isPresented: $showingPaste) { PasteImportSheet() }
@@ -165,12 +171,13 @@ private struct CategoryChips: View {
     @Environment(Session.self) private var session
 
     var body: some View {
-        if !library.categories.isEmpty {
+        if !library.categories.isEmpty || library.total > 0 {
             ScrollView(.horizontal) {
                 GlassEffectContainer(spacing: 8) {
                     HStack(spacing: 8) {
                         chip(nil, title: String(localized: "All"), image: nil)
                         favoritesChip
+                        cookbooksChip
                         ForEach(library.categories, id: \.name) { category in
                             chip(category.name, title: category.name, image: category.image)
                         }
@@ -199,6 +206,19 @@ private struct CategoryChips: View {
         .glassEffect(selected ? .regular.tint(.pink).interactive() : .regular.interactive(), in: .capsule)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("category-favorites")
+    }
+
+    private var cookbooksChip: some View {
+        NavigationLink(value: CookbookRoute.all) {
+            Label("Cookbooks", systemImage: "books.vertical")
+                .font(.subheadline.weight(.medium))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .foregroundStyle(Color.primary)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .accessibilityIdentifier("category-cookbooks")
     }
 
     private func chip(_ category: String?, title: String, image: String?) -> some View {

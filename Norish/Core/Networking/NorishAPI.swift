@@ -51,6 +51,63 @@ struct NorishAPI: Sendable {
         return RecipePage(recipes: page.items.compactMap(\.recipe), total: page.total, nextCursor: page.nextCursor)
     }
 
+    // MARK: Cookbooks
+
+    func cookbooks() async throws -> [Cookbook] {
+        struct Input: Encodable, Sendable { let limit: Int; let sortMode: String }
+        struct Output: Decodable, Sendable { let cookbooks: [Cookbook] }
+        return try await client.query("cookbooks.list", input: Input(limit: 200, sortMode: "titleAsc"), as: Output.self).cookbooks
+    }
+
+    /// The cookbooks this user may add recipes to.
+    func editableCookbooks() async throws -> [Cookbook] {
+        try await client.query("cookbooks.editable", as: [Cookbook].self)
+    }
+
+    /// The cookbooks a recipe is in.
+    func cookbooks(holding recipeId: String) async throws -> [Cookbook] {
+        struct Input: Encodable, Sendable { let recipeId: String }
+        return try await client.query("cookbooks.forRecipe", input: Input(recipeId: recipeId), as: [Cookbook].self)
+    }
+
+    func recipes(in cookbook: Cookbook, cursor: Int = 0, limit: Int = 40) async throws -> RecipePage {
+        struct Input: Encodable, Sendable { let cookbookId: String; let cursor: Int; let limit: Int; let sortMode: String }
+        return try await client.query(
+            "cookbooks.recipes",
+            input: Input(cookbookId: cookbook.id, cursor: cursor, limit: limit, sortMode: "titleAsc")
+        )
+    }
+
+    @discardableResult
+    func createCookbook(title: String, recipeIds: [String] = []) async throws -> Cookbook {
+        struct Input: Encodable, Sendable { let id: String; let title: String; let recipeIds: [String] }
+        return try await client.mutation(
+            "cookbooks.create",
+            input: Input(id: UUID().uuidString.lowercased(), title: title, recipeIds: recipeIds)
+        )
+    }
+
+    func rename(_ cookbook: Cookbook, to title: String) async throws {
+        struct Input: Encodable, Sendable { let id: String; let version: Int; let title: String }
+        _ = try await client.mutation(
+            "cookbooks.update", input: Input(id: cookbook.id, version: cookbook.version, title: title), as: Ignored.self
+        )
+    }
+
+    func delete(_ cookbook: Cookbook) async throws {
+        struct Input: Encodable, Sendable { let id: String; let version: Int }
+        _ = try await client.mutation("cookbooks.remove", input: Input(id: cookbook.id, version: cookbook.version), as: Ignored.self)
+    }
+
+    func file(_ recipeIds: [String], in cookbook: Cookbook, _ isMember: Bool) async throws {
+        struct Input: Encodable, Sendable { let cookbookId: String; let recipeIds: [String]; let isMember: Bool }
+        _ = try await client.mutation(
+            "cookbooks.setMembership",
+            input: Input(cookbookId: cookbook.id, recipeIds: recipeIds, isMember: isMember),
+            as: Ignored.self
+        )
+    }
+
     // MARK: Favourites and ratings
 
     func favoriteIDs() async throws -> Set<String> {
