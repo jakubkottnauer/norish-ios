@@ -10,16 +10,18 @@ final class LiveSync {
     private let library: LibraryModel
     private let groceries: GroceriesModel
     private let plan: PlanModel
+    private let pantry: PantryModel
     private var pending: [String: Task<Void, Never>] = [:]
 
     var status: RealtimeClient.Status { realtime.status }
 
-    init?(server: URL, credential: Credential, library: LibraryModel, groceries: GroceriesModel, plan: PlanModel) {
+    init?(server: URL, credential: Credential, library: LibraryModel, groceries: GroceriesModel, plan: PlanModel, pantry: PantryModel) {
         guard let realtime = RealtimeClient(server: server, credential: credential) else { return nil }
         self.realtime = realtime
         self.library = library
         self.groceries = groceries
         self.plan = plan
+        self.pantry = pantry
         subscribeAll()
     }
 
@@ -45,6 +47,10 @@ final class LiveSync {
                      "groceries.onRecurringUpdated", "groceries.onRecurringDeleted",
                      "stores.onCreated", "stores.onUpdated", "stores.onDeleted", "stores.onReordered"] {
             realtime.subscribe(path) { [weak self] _ in self?.refetch("groceries") { await $0.groceries.load() } }
+        }
+
+        for path in ["pantry.onAdded", "pantry.onRemoved"] {
+            realtime.subscribe(path) { [weak self] _ in self?.refetch("pantry") { await $0.pantry.load() } }
         }
 
         for path in ["calendar.onItemCreated", "calendar.onItemUpdated", "calendar.onItemDeleted", "calendar.onItemMoved"] {

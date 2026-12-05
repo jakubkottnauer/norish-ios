@@ -9,6 +9,7 @@ struct MainTabs: View {
     @State private var library: LibraryModel
     @State private var groceries: GroceriesModel
     @State private var plan: PlanModel
+    @State private var pantry: PantryModel
     @State private var chrome = ChromeState()
     @State private var imports: ImportModel
     @State private var reminders: RemindersSync
@@ -20,6 +21,8 @@ struct MainTabs: View {
         let library = LibraryModel(api: api)
         let groceries = GroceriesModel(api: api)
         let plan = PlanModel(api: api)
+        let pantry = PantryModel(api: api)
+        _pantry = State(initialValue: pantry)
         _library = State(initialValue: library)
         _groceries = State(initialValue: groceries)
         _plan = State(initialValue: plan)
@@ -28,7 +31,7 @@ struct MainTabs: View {
         if let credential = api.client.credential {
             _live = State(initialValue: LiveSync(
                 server: api.client.server, credential: credential,
-                library: library, groceries: groceries, plan: plan
+                library: library, groceries: groceries, plan: plan, pantry: pantry
             ))
         }
         #if DEBUG
@@ -59,6 +62,7 @@ struct MainTabs: View {
         .environment(library)
         .environment(groceries)
         .environment(plan)
+        .environment(pantry)
         .environment(chrome)
         .environment(imports)
         .environment(reminders)

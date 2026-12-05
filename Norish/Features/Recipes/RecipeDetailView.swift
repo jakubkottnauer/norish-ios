@@ -22,6 +22,7 @@ struct RecipeDetailView: View {
     @State private var checked: Set<String> = []
     @State private var cooking = false
     @State private var addedToGroceries = false
+    @State private var choosingGroceries = false
     @State private var chromeToken = UUID()
     @State private var editingNote = false
     @State private var converting = false
@@ -375,11 +376,7 @@ struct RecipeDetailView: View {
         }
         ToolbarItem(placement: .topBarTrailing) {
             Button {
-                guard let recipe else { return }
-                Task {
-                    try? await groceries.add(recipe, scale: scale)
-                    addedToGroceries.toggle()
-                }
+                choosingGroceries = true
             } label: {
                 Image(systemName: "basket")
             }
@@ -440,6 +437,9 @@ struct RecipeDetailView: View {
         .sheet(isPresented: $planning) { AddToPlanSheet(recipeId: recipe.id, name: recipe.name) }
         .sheet(isPresented: $filing) { AddToCookbookSheet(recipeId: recipe.id, name: recipe.name) }
         .sheet(isPresented: $editing) { RecipeEditorSheet(recipe: recipe) { await load() } }
+        .sheet(isPresented: $choosingGroceries) {
+            AddRecipeToGroceriesSheet(recipe: recipe, scale: scale) { addedToGroceries.toggle() }
+        }
     }
 
     /// Switches the household's copy of the recipe to metric or US measurements. The server works

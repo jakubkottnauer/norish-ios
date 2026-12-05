@@ -56,6 +56,14 @@ struct GroceriesScreen: View {
             .animation(.snappy, value: model.items)
             .navigationTitle("Groceries")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    NavigationLink {
+                        PantryScreen()
+                    } label: {
+                        Label("Pantry", systemImage: "cabinet")
+                    }
+                    .accessibilityIdentifier("pantry")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Tick all", systemImage: "checkmark.circle") {
                         Task { await model.tickAll(model.open) }

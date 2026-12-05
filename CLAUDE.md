@@ -32,10 +32,12 @@ The app is at parity with this upstream commit. Update it whenever a parity pass
 
 Covered: recipes (browse by category, favorites, filters, search, detail, import from URL, the Share
 extension, pasted text and photos (photos when the server's AI is on), unit conversion, notes, share links, ratings, timers, cook mode, editing (details, times, ingredients, steps, notes), cookbooks: browse, create, rename, delete, file recipes), meal plan
-(read, add, move, remove, notes), groceries (list, add, edit, tick, tick all, delete, by store, repeating items, Reminders sync), sign-in
+(read, add, move, remove, notes), groceries (list, add, edit, tick, tick all, delete, by store, repeating items, Reminders sync, adding a recipe with its pantry lines left off), pantry (keep, remove,
+suggestions from recipes, put on the list), household (members, join code, join, start, leave, remove,
+make admin), sign-in
 (password, API key, OIDC/OAuth providers).
 
-Not yet covered: managing stores (create, rename, reorder); pantry; household members and join codes; nutrition. Update
+Not yet covered: managing stores (create, rename, reorder); nutrition; catalogue search when adding to the pantry. Update
 this list as features land.
 
 Deliberately left to the web: admin settings, the ingredient catalogue, CalDAV setup.

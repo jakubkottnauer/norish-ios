@@ -272,9 +272,12 @@ final class GroceriesModel {
         await load()
     }
 
-    /// Puts a recipe's ingredient lines (not its headings) on the list, scaled to the servings chosen.
-    func add(_ recipe: Recipe, scale: Double) async throws {
-        let lines = recipe.orderedIngredients.filter { $0.heading == nil }.map {
+    /// Puts a recipe's ingredient lines (not its headings) on the list, scaled to the servings
+    /// chosen; only the lines in `only` when it is given.
+    func add(_ recipe: Recipe, scale: Double, only: Set<String>? = nil) async throws {
+        let lines = recipe.orderedIngredients
+            .filter { $0.heading == nil && (only?.contains($0.id) ?? true) }
+            .map {
             NorishAPI.NewGrocery(
                 name: $0.ingredientName,
                 unit: $0.unit?.isEmpty == false ? $0.unit : nil,
@@ -283,6 +286,58 @@ final class GroceriesModel {
             )
         }
         try await api.addGroceries(lines)
+        await load()
+    }
+}
+
+/// The foods the household keeps at home, and what its recipes suggest keeping.
+@Observable
+final class PantryModel {
+    let api: NorishAPI
+    private(set) var items: [PantryItem] = []
+    private(set) var suggestions: [PantrySuggestion] = []
+    private(set) var state = LoadState.idle
+
+    init(api: NorishAPI) { self.api = api }
+
+    /// By the name the reader reads them in.
+    var sorted: [PantryItem] {
+        items.sorted { $0.displayName.localizedStandardCompare($1.displayName) == .orderedAscending }
+    }
+
+    func load() async {
+        if items.isEmpty { state = .loading }
+        do {
+            async let list = api.pantry()
+            async let suggested = api.pantrySuggestions()
+            items = try await list
+            suggestions = (try? await suggested) ?? suggestions
+            state = .loaded
+        } catch is CancellationError {
+        } catch {
+            state = .failed(error.localizedDescription)
+        }
+    }
+
+    /// The kept food that covers a recipe line, if one does.
+    func covering(_ line: RecipeIngredient) -> PantryItem? {
+        items.first { $0.covers(ingredientId: line.ingredientId, name: line.ingredientName) }
+    }
+
+    func keep(named name: String) async throws {
+        try await api.keepInPantry(named: name)
+        await load()
+    }
+
+    func keep(_ suggestion: PantrySuggestion) async throws {
+        suggestions.removeAll { $0.id == suggestion.id }
+        try await api.keepInPantry(ingredientId: suggestion.ingredientId)
+        await load()
+    }
+
+    func remove(_ item: PantryItem) async {
+        items.removeAll { $0.id == item.id }
+        try? await api.removeFromPantry(item)
         await load()
     }
 }

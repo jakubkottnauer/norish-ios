@@ -26,6 +26,15 @@ struct SettingsView: View {
                     }
                 }
 
+                Section {
+                    NavigationLink {
+                        HouseholdScreen()
+                    } label: {
+                        Label("Household", systemImage: "house")
+                    }
+                    .accessibilityIdentifier("household")
+                }
+
                 Section("Server") {
                     LabeledContent("Address", value: session.server?.host() ?? "")
                     if let version { LabeledContent("Version", value: version) }

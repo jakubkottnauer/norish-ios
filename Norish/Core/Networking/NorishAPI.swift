@@ -461,3 +461,89 @@ struct NorishAPI: Sendable {
 extension Session {
     var api: NorishAPI? { client.map(NorishAPI.init) }
 }
+
+// MARK: Pantry
+
+extension NorishAPI {
+    /// Every food the household keeps at home.
+    func pantry() async throws -> [PantryItem] {
+        try await client.query("pantry.list")
+    }
+
+    /// Foods the household's recipes use that the pantry doesn't cover, most used first.
+    func pantrySuggestions() async throws -> [PantrySuggestion] {
+        try await client.query("pantry.suggestions")
+    }
+
+    /// Keeps a typed food, which the server reads into a catalogue food.
+    func keepInPantry(named name: String) async throws {
+        struct Input: Encodable, Sendable { let id: String; let name: String }
+        _ = try await client.mutation(
+            "pantry.add", input: Input(id: UUID().uuidString.lowercased(), name: name), as: String.self
+        )
+    }
+
+    /// Keeps a food picked from the catalogue, as picked.
+    func keepInPantry(ingredientId: String) async throws {
+        struct Input: Encodable, Sendable { let id: String; let ingredientId: String }
+        _ = try await client.mutation(
+            "pantry.add", input: Input(id: UUID().uuidString.lowercased(), ingredientId: ingredientId), as: String.self
+        )
+    }
+
+    func removeFromPantry(_ item: PantryItem) async throws {
+        struct Input: Encodable, Sendable { let id: String }
+        _ = try await client.mutation("pantry.remove", input: Input(id: item.id), as: String.self)
+    }
+}
+
+// MARK: Household
+
+extension NorishAPI {
+    func household() async throws -> HouseholdInfo {
+        try await client.query("households.get")
+    }
+
+    func createHousehold(named name: String) async throws {
+        struct Input: Encodable, Sendable { let name: String }
+        _ = try await client.mutation("households.create", input: Input(name: name), as: Ignored.self)
+    }
+
+    func joinHousehold(code: String) async throws {
+        struct Input: Encodable, Sendable { let code: String }
+        _ = try await client.mutation("households.join", input: Input(code: code), as: Ignored.self)
+    }
+
+    func leave(_ household: HouseholdInfo.Household) async throws {
+        struct Input: Encodable, Sendable { let householdId: String; let version: Int }
+        _ = try await client.mutation(
+            "households.leave", input: Input(householdId: household.id, version: household.version), as: Ignored.self
+        )
+    }
+
+    func remove(_ member: HouseholdInfo.Member, from household: HouseholdInfo.Household) async throws {
+        struct Input: Encodable, Sendable { let householdId: String; let userId: String; let version: Int }
+        _ = try await client.mutation(
+            "households.kick",
+            input: Input(householdId: household.id, userId: member.id, version: household.version),
+            as: Ignored.self
+        )
+    }
+
+    func newJoinCode(for household: HouseholdInfo.Household) async throws {
+        struct Input: Encodable, Sendable { let householdId: String; let version: Int }
+        _ = try await client.mutation(
+            "households.regenerateCode", input: Input(householdId: household.id, version: household.version),
+            as: Ignored.self
+        )
+    }
+
+    func makeAdmin(_ member: HouseholdInfo.Member, of household: HouseholdInfo.Household) async throws {
+        struct Input: Encodable, Sendable { let householdId: String; let newAdminId: String; let version: Int }
+        _ = try await client.mutation(
+            "households.transferAdmin",
+            input: Input(householdId: household.id, newAdminId: member.id, version: household.version),
+            as: Ignored.self
+        )
+    }
+}

@@ -12,6 +12,8 @@ struct Grocery: Codable, Identifiable, Hashable, Sendable {
     var storeId: String?
     var recipeIngredientId: String?
     var recurringGroceryId: String?
+    /// The catalogue food the line names, once the server has read it.
+    var ingredientId: String?
 
     var displayName: String { name?.isEmpty == false ? name! : String(localized: "Unnamed item") }
 
