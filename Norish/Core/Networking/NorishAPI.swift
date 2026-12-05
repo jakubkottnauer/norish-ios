@@ -78,7 +78,13 @@ struct NorishAPI: Sendable {
 
     /// A line given only as text keeps that text as its name; the server does not read an amount out of it.
     func addGroceries(_ items: [NewGrocery]) async throws {
-        _ = try await client.mutation("groceries.create", input: items, as: Ignored.self)
+        _ = try await createGroceries(items)
+    }
+
+    /// The groceries the lines became: a new one each, or one already on the list a line merged into.
+    func createGroceries(_ items: [NewGrocery]) async throws -> [String] {
+        struct Created: Decodable, Sendable { let ids: [String] }
+        return try await client.mutation("groceries.create", input: items, as: Created.self).ids
     }
 
     // MARK: Plan

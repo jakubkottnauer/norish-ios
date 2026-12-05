@@ -2,6 +2,8 @@ import SwiftUI
 
 struct GroceriesScreen: View {
     @Environment(GroceriesModel.self) private var model
+    @Environment(RemindersSync.self) private var reminders
+    @State private var showsReminders = false
     @State private var draft = ""
     @FocusState private var adding: Bool
 
@@ -51,6 +53,15 @@ struct GroceriesScreen: View {
             }
             .animation(.snappy, value: model.items)
             .navigationTitle("Groceries")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Reminders", systemImage: reminders.isEnabled ? "checklist.checked" : "checklist") {
+                        showsReminders = true
+                    }
+                    .accessibilityIdentifier("reminders")
+                }
+            }
+            .sheet(isPresented: $showsReminders) { RemindersSheet() }
             .refreshable { await model.load() }
             .overlay {
                 if model.state == .loading { ProgressView() }

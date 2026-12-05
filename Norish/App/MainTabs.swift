@@ -11,6 +11,7 @@ struct MainTabs: View {
     @State private var plan: PlanModel
     @State private var chrome = ChromeState()
     @State private var imports: ImportModel
+    @State private var reminders: RemindersSync
     @State private var live: LiveSync?
     @Environment(\.scenePhase) private var scenePhase
 
@@ -22,6 +23,7 @@ struct MainTabs: View {
         _groceries = State(initialValue: groceries)
         _plan = State(initialValue: plan)
         _imports = State(initialValue: ImportModel(api: RecipeImportAPI(client: api.client), library: library))
+        _reminders = State(initialValue: RemindersSync(groceries: groceries, server: api.client.server))
         if let credential = api.client.credential {
             _live = State(initialValue: LiveSync(
                 server: api.client.server, credential: credential,
@@ -58,12 +60,17 @@ struct MainTabs: View {
         .environment(plan)
         .environment(chrome)
         .environment(imports)
+        .environment(reminders)
         .task { await plan.loadWeek() }
         .task { await groceries.load() }
+        .onChange(of: groceries.items) { reminders.schedule() }
         // Live while the app is on screen; in the background the socket closes, and coming back
         // resumes each subscription where it left off.
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { live?.start() } else if phase == .background { live?.stop() }
+            if phase == .active {
+                live?.start()
+                reminders.schedule()
+            } else if phase == .background { live?.stop() }
         }
     }
 }

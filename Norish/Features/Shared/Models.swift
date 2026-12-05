@@ -83,19 +83,24 @@ final class GroceriesModel {
     }
 
     /// Ticks a line off at once and tells the server; a refusal or a stale row reads the list again.
-    func toggle(_ grocery: Grocery) async {
-        guard let index = items.firstIndex(where: { $0.id == grocery.id }) else { return }
+    /// Says whether the server took the change.
+    @discardableResult
+    func toggle(_ grocery: Grocery) async -> Bool {
+        guard let index = items.firstIndex(where: { $0.id == grocery.id }) else { return false }
         items[index].isDone.toggle()
         let done = items[index].isDone
         do {
             let result = try await api.setDone([grocery], done: done)
             if result.stale == true {
                 await load()
+                return false
             } else if let index = items.firstIndex(where: { $0.id == grocery.id }) {
                 items[index].version += 1
             }
+            return true
         } catch {
             await load()
+            return false
         }
     }
 
@@ -119,6 +124,19 @@ final class GroceriesModel {
         let ids = Set(groceries.map(\.id))
         items.removeAll { ids.contains($0.id) }
         do { _ = try await api.delete(groceries) } catch { await load() }
+    }
+
+    /// Sets a line done or not, whatever it is now; nothing to do when it already is.
+    /// Says whether the line ends up so.
+    func setDone(_ grocery: Grocery, _ done: Bool) async -> Bool {
+        guard let current = items.first(where: { $0.id == grocery.id }) else { return false }
+        if current.isDone == done { return true }
+        return await toggle(current)
+    }
+
+    /// Adds a line by its text, and says which groceries it became.
+    func create(named name: String) async throws -> [String] {
+        try await api.createGroceries([.init(name: name)])
     }
 
     func clearDone() async {

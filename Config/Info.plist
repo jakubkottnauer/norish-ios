@@ -8,6 +8,8 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>NSRemindersFullAccessUsageDescription</key>
+	<string>Norish keeps your grocery list and a list in Reminders the same, so Siri, your Apple Watch and the Reminders app can add to and tick off your groceries.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Norish connects to your self-hosted Norish server on your local network.</string>
 </dict>
