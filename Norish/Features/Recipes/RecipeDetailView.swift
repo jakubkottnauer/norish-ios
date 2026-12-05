@@ -10,6 +10,7 @@ struct RecipeDetailView: View {
     @State private var sharing = false
     @State private var planning = false
     @State private var filing = false
+    @State private var editing = false
     @Environment(GroceriesModel.self) private var groceries
     @Environment(ChromeState.self) private var chrome
     @Environment(LibraryModel.self) private var library
@@ -417,6 +418,8 @@ struct RecipeDetailView: View {
             Button("Add to plan", systemImage: "calendar.badge.plus") { planning = true }
                 .accessibilityIdentifier("recipe-plan")
             Button("Add to cookbook", systemImage: "books.vertical") { filing = true }
+            Button("Edit recipe", systemImage: "pencil") { editing = true }
+                .accessibilityIdentifier("recipe-edit")
             Divider()
             Button("Share with friends", systemImage: "square.and.arrow.up") { sharing = true }
                 .accessibilityIdentifier("recipe-share")
@@ -436,6 +439,7 @@ struct RecipeDetailView: View {
         .sheet(isPresented: $sharing) { ShareRecipeSheet(recipe: recipe) }
         .sheet(isPresented: $planning) { AddToPlanSheet(recipeId: recipe.id, name: recipe.name) }
         .sheet(isPresented: $filing) { AddToCookbookSheet(recipeId: recipe.id, name: recipe.name) }
+        .sheet(isPresented: $editing) { RecipeEditorSheet(recipe: recipe) { await load() } }
     }
 
     /// Switches the household's copy of the recipe to metric or US measurements. The server works

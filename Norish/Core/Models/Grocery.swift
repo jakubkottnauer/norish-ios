@@ -103,6 +103,8 @@ struct GroceryText: Equatable {
         "g", "kg", "mg", "ml", "l", "dl", "cl", "oz", "lb", "lbs",
         "tsp", "tbsp", "cup", "cups", "pc", "pcs", "piece", "pieces",
         "pack", "packs", "can", "cans", "bottle", "bottles", "bunch", "jar", "jars",
+        "tablespoon", "tablespoons", "teaspoon", "teaspoons", "clove", "cloves", "pinch",
+        "slice", "slices", "handful", "fl", "pint", "pints", "quart", "gallon", "stick", "sticks",
     ]
 
     init(name: String, amount: Double?, unit: String?) {
@@ -111,7 +113,7 @@ struct GroceryText: Equatable {
         self.unit = unit
     }
 
-    init(_ raw: String) {
+    init(_ raw: String, isUnit: ((String) -> Bool)? = nil) {
         var words = raw.split(separator: " ", omittingEmptySubsequences: true).map(String.init)
         name = raw.trimmingCharacters(in: .whitespaces)
         guard let first = words.first else { return }
@@ -125,7 +127,7 @@ struct GroceryText: Equatable {
 
         if !rest.isEmpty {
             unit = rest
-        } else if let next = words.first, Self.units.contains(next.lowercased()) {
+        } else if let next = words.first, Self.units.contains(next.lowercased()) || isUnit?(next) == true {
             unit = next
             words.removeFirst()
         }

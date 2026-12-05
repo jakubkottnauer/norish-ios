@@ -89,6 +89,16 @@ final class UnitTable: Sendable {
             .flatMap { try? JSONDecoder().decode([String: Entry].self, from: $0) } ?? [:]
     }
 
+    /// Whether a word names a unit: its id, or a short or plural name in any language.
+    func isUnit(_ word: String) -> Bool {
+        let word = word.lowercased()
+        if entries[word] != nil { return true }
+        return entries.values.contains { entry in
+            (entry.short ?? []).contains { $0.name.lowercased() == word }
+                || (entry.plural ?? []).contains { $0.name.lowercased() == word }
+        }
+    }
+
     func label(for id: String, plural: Bool) -> String? {
         guard let entry = entries[id.lowercased()] else { return nil }
         func pick(_ names: [Entry.Name]?) -> String? {

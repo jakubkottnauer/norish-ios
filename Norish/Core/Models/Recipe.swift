@@ -148,6 +148,7 @@ struct RecipeIngredient: Decodable, Identifiable, Hashable, Sendable {
     let order: Double
     let ingredientId: String?
     let systemUsed: MeasurementSystem?
+    var version: Int?
 
     /// A `#` line names the part of the recipe below it ("For the sauce") rather than a food.
     var heading: String? { HeadingLine.text(ingredientName) }
@@ -158,11 +159,22 @@ struct Step: Decodable, Hashable, Sendable {
     let order: Double
     let systemUsed: MeasurementSystem?
     let images: [StepImage]?
+    var version: Int?
+    /// Which ingredient lines the step uses, by the line's `order`.
+    var stepIngredients: [StepIngredient]?
 
     var heading: String? { HeadingLine.text(step) }
 
-    struct StepImage: Decodable, Hashable, Sendable {
+    struct StepImage: Codable, Hashable, Sendable {
+        var id: String?
         let image: String
+        let order: Double?
+        var version: Int?
+    }
+
+    struct StepIngredient: Codable, Hashable, Sendable {
+        var ingredientOrder: Double
+        let share: Double
         let order: Double?
     }
 }

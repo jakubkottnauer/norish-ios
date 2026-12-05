@@ -234,6 +234,15 @@ struct NorishAPI: Sendable {
         _ = try await client.mutation(path, input: Input(id: share.id, version: share.version), as: Ignored.self)
     }
 
+    /// Saves an edited recipe. `stale` means someone saved it in the meantime: nothing changed.
+    func update(_ recipe: Recipe, with edit: RecipeEdit) async throws -> Bool {
+        struct Input: Encodable, Sendable { let id: String; let version: Int; let data: RecipeEdit }
+        struct Output: Decodable, Sendable { let stale: Bool }
+        return try await client.mutation(
+            "recipes.update", input: Input(id: recipe.id, version: recipe.version, data: edit), as: Output.self
+        ).stale
+    }
+
     func recipe(id: String) async throws -> Recipe {
         struct Input: Encodable, Sendable { let id: String }
         return try await client.query("recipes.get", input: Input(id: id))
