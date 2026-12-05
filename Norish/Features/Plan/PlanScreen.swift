@@ -18,6 +18,7 @@ struct PlanScreen: View {
                 .padding(.bottom, 24)
             }
             .navigationTitle("Plan")
+            .tabRoot()
             .refreshable { await plan.loadWeek() }
             .navigationDestination(for: RecipeLink.self) { RecipeDetailView(id: $0.id, preview: nil) }
         }

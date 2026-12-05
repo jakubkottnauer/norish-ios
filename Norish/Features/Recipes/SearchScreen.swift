@@ -35,6 +35,7 @@ struct SearchScreen: View {
                 }
             }
             .navigationTitle("Search")
+            .tabRoot()
             .searchable(text: $query, prompt: "Recipes and ingredients")
             .task(id: query) { await search() }
             .navigationDestination(for: RecipeLink.self) { RecipeDetailView(id: $0.id, preview: nil) }

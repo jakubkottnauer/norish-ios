@@ -35,6 +35,7 @@ struct RecipesScreen: View {
                 }
             }
             .navigationTitle("Recipes")
+            .tabRoot()
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {

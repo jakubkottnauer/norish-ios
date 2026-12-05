@@ -48,7 +48,7 @@ struct MainTabs: View {
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
-        .tabViewBottomAccessory(isEnabled: plan.tonight != nil && chrome.recipesOpen == 0) {
+        .tabViewBottomAccessory(isEnabled: plan.tonight != nil && !chrome.recipeOpen) {
             TonightAccessory(item: plan.tonight)
         }
         .environment(library)
@@ -67,7 +67,35 @@ struct MainTabs: View {
 
 /// What the tab bar's chrome should make room for: an open recipe hides the accessory, as it
 /// hides the tab bar, so nothing floats under its cook button.
+///
+/// Each open recipe screen is kept by its own token rather than counted: an interrupted back
+/// swipe or zoom dismissal can deliver an extra `onAppear` without its `onDisappear`, and a
+/// counter that drifts would hide the accessory for good.
 @Observable
 final class ChromeState {
-    var recipesOpen = 0
+    private var openRecipes: Set<UUID> = []
+
+    var recipeOpen: Bool { !openRecipes.isEmpty }
+
+    func opened(_ token: UUID) { openRecipes.insert(token) }
+    func closed(_ token: UUID) { openRecipes.remove(token) }
+    /// A tab's root is on screen again, so nothing pushed on it is open any more.
+    func backAtRoot() { openRecipes.removeAll() }
+}
+
+extension View {
+    /// For the root of a tab's navigation stack: it alone says whether the tab bar shows. A
+    /// `.hidden` set on the recipe screen itself could outlive the screen after an interactive
+    /// dismissal, leaving the tab bar gone until the app restarted.
+    func tabRoot() -> some View { modifier(TabRoot()) }
+}
+
+private struct TabRoot: ViewModifier {
+    @Environment(ChromeState.self) private var chrome
+
+    func body(content: Content) -> some View {
+        content
+            .toolbarVisibility(chrome.recipeOpen ? .hidden : .visible, for: .tabBar)
+            .onAppear { chrome.backAtRoot() }
+    }
 }

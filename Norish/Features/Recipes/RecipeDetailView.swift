@@ -15,6 +15,7 @@ struct RecipeDetailView: View {
     @State private var checked: Set<String> = []
     @State private var cooking = false
     @State private var addedToGroceries = false
+    @State private var chromeToken = UUID()
 
     private var name: String { recipe?.name ?? preview?.name ?? "" }
     private var baseServings: Int { max(recipe?.servings ?? preview?.servings ?? 1, 1) }
@@ -33,14 +34,13 @@ struct RecipeDetailView: View {
         .ignoresSafeArea(edges: .top)
         .scrollEdgeEffectStyle(.soft, for: .top)
         .navigationBarTitleDisplayMode(.inline)
-        // The recipe gets the whole screen: no tab bar or accessory under the cook button.
-        .toolbarVisibility(.hidden, for: .tabBar)
         .toolbar { toolbar }
         .safeAreaInset(edge: .bottom) { cookButton }
         // Reads again when someone else edits this recipe.
         .task(id: library.revision(of: id)) { await load() }
-        .onAppear { chrome.recipesOpen += 1 }
-        .onDisappear { chrome.recipesOpen -= 1 }
+        // The recipe gets the whole screen: the tab's root hides the tab bar and accessory.
+        .onAppear { chrome.opened(chromeToken) }
+        .onDisappear { chrome.closed(chromeToken) }
         .fullScreenCover(isPresented: $cooking) {
             if let recipe { CookModeView(recipe: recipe, scale: scale) }
         }
