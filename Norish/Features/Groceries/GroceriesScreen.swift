@@ -5,6 +5,7 @@ struct GroceriesScreen: View {
     @Environment(RemindersSync.self) private var reminders
     @State private var showsReminders = false
     @State private var draft = ""
+    @State private var editing: Grocery?
     @FocusState private var adding: Bool
 
     var body: some View {
@@ -15,31 +16,32 @@ struct GroceriesScreen: View {
                         .foregroundStyle(.red)
                 }
 
-                Section {
-                    ForEach(model.open) { item in
-                        GroceryRow(item: item, recipe: model.recipeName(for: item)) {
-                            Task { await model.toggle(item) }
+                ForEach(model.openByStore, id: \.store?.id) { group in
+                    Section {
+                        ForEach(group.items) { item in
+                            row(item)
                         }
-                    }
-                    .onDelete { offsets in
-                        let open = model.open
-                        Task { await model.delete(offsets.map { open[$0] }) }
-                    }
-                } footer: {
-                    if model.state == .loaded && model.open.isEmpty {
-                        Text("Nothing left to buy.")
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 24)
+                        .onDelete { offsets in
+                            let items = group.items
+                            Task { await model.delete(offsets.map { items[$0] }) }
+                        }
+                    } header: {
+                        if model.openByStore.count > 1 || group.store != nil {
+                            Label(group.store?.name ?? String(localized: "Anywhere"),
+                                  systemImage: group.store == nil ? "tray" : "storefront")
+                        }
+                    } footer: {
+                        if model.state == .loaded && model.open.isEmpty {
+                            Text("Nothing left to buy.")
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 24)
+                        }
                     }
                 }
 
                 if !model.done.isEmpty {
                     Section {
-                        ForEach(model.done) { item in
-                            GroceryRow(item: item, recipe: model.recipeName(for: item)) {
-                                Task { await model.toggle(item) }
-                            }
-                        }
+                        ForEach(model.done) { item in row(item) }
                     } header: {
                         HStack {
                             Text("In the basket")
@@ -55,6 +57,12 @@ struct GroceriesScreen: View {
             .navigationTitle("Groceries")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
+                    Button("Tick all", systemImage: "checkmark.circle") {
+                        Task { await model.tickAll(model.open) }
+                    }
+                    .disabled(model.open.isEmpty)
+                }
+                ToolbarItem(placement: .topBarTrailing) {
                     Button("Reminders", systemImage: reminders.isEnabled ? "checklist.checked" : "checklist") {
                         showsReminders = true
                     }
@@ -62,11 +70,25 @@ struct GroceriesScreen: View {
                 }
             }
             .sheet(isPresented: $showsReminders) { RemindersSheet() }
+            .sheet(item: $editing) { GroceryEditSheet(grocery: $0) }
             .refreshable { await model.load() }
             .overlay {
                 if model.state == .loading { ProgressView() }
             }
             .safeAreaInset(edge: .bottom) { addBar }
+        }
+    }
+
+    private func row(_ item: Grocery) -> some View {
+        GroceryRow(item: item, recipe: model.recipeName(for: item), repeats: model.recurrence(of: item)?.repeats) {
+            Task { await model.toggle(item) }
+        }
+        .swipeActions(edge: .leading) {
+            Button("Edit", systemImage: "pencil") { editing = item }.tint(.accentColor)
+        }
+        .contextMenu {
+            Button("Edit", systemImage: "pencil") { editing = item }
+            Button("Delete", systemImage: "trash", role: .destructive) { Task { await model.delete([item]) } }
         }
     }
 
@@ -99,6 +121,7 @@ struct GroceriesScreen: View {
 private struct GroceryRow: View {
     let item: Grocery
     let recipe: String?
+    var repeats: Repeat?
     let toggle: () -> Void
 
     var body: some View {
@@ -116,6 +139,14 @@ private struct GroceryRow: View {
                         Label(recipe, systemImage: "book.pages")
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                    }
+                    if let repeats {
+                        HStack(spacing: 4) {
+                            Image(systemName: "arrow.clockwise")
+                            Text(repeats.label)
+                        }
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                     }
                 }
                 Spacer()

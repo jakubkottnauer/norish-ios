@@ -116,6 +116,7 @@ final class GroceriesModel {
     let api: NorishAPI
     private(set) var items: [Grocery] = []
     private(set) var recipeMap: [String: GroceryList.RecipeRef] = [:]
+    private(set) var recurring: [String: RecurringGrocery] = [:]
     private(set) var stores: [Store] = []
     private(set) var state = LoadState.idle
 
@@ -137,6 +138,7 @@ final class GroceriesModel {
             let result = try await list
             items = result.groceries
             recipeMap = result.recipeMap
+            recurring = Dictionary(result.recurringGroceries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             self.stores = (try? await stores) ?? []
             state = .loaded
         } catch is CancellationError {
@@ -204,6 +206,59 @@ final class GroceriesModel {
 
     func clearDone() async {
         await delete(done)
+    }
+
+    func recurrence(of grocery: Grocery) -> RecurringGrocery? {
+        grocery.recurringGroceryId.flatMap { recurring[$0] }
+    }
+
+    /// Open lines grouped by the store they're filed under, in the household's store order;
+    /// lines in no store come last.
+    var openByStore: [(store: Store?, items: [Grocery])] {
+        let open = self.open
+        var groups: [(Store?, [Grocery])] = stores
+            .sorted { ($0.sortOrder ?? 0) < ($1.sortOrder ?? 0) }
+            .map { store in (store, open.filter { $0.storeId == store.id }) }
+            .filter { !$0.1.isEmpty }
+        let known = Set(stores.map(\.id))
+        let loose = open.filter { $0.storeId.map { !known.contains($0) } ?? true }
+        if !loose.isEmpty || groups.isEmpty { groups.append((nil, loose)) }
+        return groups
+    }
+
+    func tickAll(_ groceries: [Grocery]) async {
+        let ids = Set(groceries.map(\.id))
+        for index in items.indices where ids.contains(items[index].id) { items[index].isDone = true }
+        _ = try? await api.setDone(groceries, done: true)
+        await load()
+    }
+
+    /// Saves an edit: the text, the store and how often it repeats, each only if it changed.
+    func save(_ grocery: Grocery, raw: String, storeId: String?, repeats: Repeat?) async throws {
+        let raw = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let current = recurrence(of: grocery)
+        defer { Task { await load() } }
+        switch (current, repeats) {
+        case (nil, nil):
+            if raw != grocery.raw || storeId != grocery.storeId {
+                _ = try await api.update(grocery, raw: raw, storeId: storeId)
+            }
+        case (nil, let repeats?):
+            // A repeating line is a new kind of row: make it, then drop the one-off.
+            try await api.createRecurring(raw: raw, repeats: repeats, storeId: storeId)
+            _ = try await api.delete([grocery])
+        case (let current?, nil):
+            try await api.detachRecurring(current, of: grocery, raw: raw, storeId: storeId)
+        case (let current?, let repeats?):
+            if raw != grocery.raw || storeId != grocery.storeId {
+                _ = try await api.update(grocery, raw: raw, storeId: storeId)
+                await load()
+            }
+            if repeats != current.repeats, let fresh = items.first(where: { $0.id == grocery.id }),
+               let recurring = recurrence(of: fresh) {
+                try await api.updateRecurring(recurring, of: fresh, repeats: repeats)
+            }
+        }
     }
 
     func add(_ text: String) async {

@@ -32,10 +32,10 @@ The app is at parity with this upstream commit. Update it whenever a parity pass
 
 Covered: recipes (browse by category, favorites, filters, search, detail, import from URL and
 the Share extension, unit conversion, notes, share links, ratings, timers, cook mode), meal plan
-(read, add, move, remove, notes), groceries (list, add, tick, delete, Reminders sync), sign-in
+(read, add, move, remove, notes), groceries (list, add, edit, tick, tick all, delete, by store, repeating items, Reminders sync), sign-in
 (password, API key, OIDC/OAuth providers).
 
-Not yet covered: grocery editing, stores and recurring items; import from photos and pasted
+Not yet covered: managing stores (create, rename, reorder); import from photos and pasted
 text; cookbooks; recipe editing; pantry; household members and join codes; nutrition. Update
 this list as features land.
 

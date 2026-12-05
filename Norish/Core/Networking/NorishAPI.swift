@@ -213,6 +213,88 @@ struct NorishAPI: Sendable {
         )
     }
 
+    /// Rewrites a line from text ("2 kg potatoes"), which the server reads into amount, unit and name,
+    /// and files it under a store, or none.
+    func update(_ grocery: Grocery, raw: String, storeId: String?) async throws -> MutationResult {
+        struct Input: Encodable, Sendable {
+            let groceryId: String; let raw: String; let version: Int; let storeId: String?
+            func encode(to encoder: Encoder) throws {
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(groceryId, forKey: .groceryId)
+                try c.encode(raw, forKey: .raw)
+                try c.encode(version, forKey: .version)
+                try c.encode(storeId, forKey: .storeId)  // null takes it out of its store
+            }
+            enum CodingKeys: String, CodingKey { case groceryId, raw, version, storeId }
+        }
+        return try await client.mutation(
+            "groceries.update", input: Input(groceryId: grocery.id, raw: raw, version: grocery.version, storeId: storeId)
+        )
+    }
+
+    /// Adds a line that comes back on its schedule once ticked off.
+    func createRecurring(raw: String, repeats: Repeat, storeId: String?) async throws {
+        struct Input: Encodable, Sendable {
+            let id: String; let name: String; let amount: Double?; let unit: String?
+            let recurrenceRule: Repeat.Rule; let recurrenceInterval: Int; let recurrenceWeekday: Int?
+            let nextPlannedFor: String; let storeId: String?
+            func encode(to encoder: Encoder) throws {
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(id, forKey: .id)
+                try c.encode(name, forKey: .name)
+                try c.encode(amount, forKey: .amount)
+                try c.encode(unit, forKey: .unit)
+                try c.encode(recurrenceRule, forKey: .recurrenceRule)
+                try c.encode(recurrenceInterval, forKey: .recurrenceInterval)
+                try c.encode(recurrenceWeekday, forKey: .recurrenceWeekday)
+                try c.encode(nextPlannedFor, forKey: .nextPlannedFor)
+                try c.encodeIfPresent(storeId, forKey: .storeId)
+            }
+            enum CodingKeys: String, CodingKey {
+                case id, name, amount, unit, recurrenceRule, recurrenceInterval, recurrenceWeekday, nextPlannedFor, storeId
+            }
+        }
+        let parsed = GroceryText(raw)
+        _ = try await client.mutation(
+            "groceries.createRecurring",
+            input: Input(
+                id: UUID().uuidString.lowercased(), name: parsed.name, amount: parsed.amount, unit: parsed.unit,
+                recurrenceRule: repeats.rule, recurrenceInterval: repeats.interval, recurrenceWeekday: nil,
+                nextPlannedFor: DayKey.string(.now), storeId: storeId
+            ),
+            as: Ignored.self
+        )
+    }
+
+    func updateRecurring(_ recurring: RecurringGrocery, of grocery: Grocery, repeats: Repeat) async throws {
+        struct Data: Encodable, Sendable { let recurrenceRule: Repeat.Rule; let recurrenceInterval: Int }
+        struct Input: Encodable, Sendable {
+            let recurringGroceryId: String; let recurringVersion: Int
+            let groceryId: String; let groceryVersion: Int; let data: Data
+        }
+        _ = try await client.mutation(
+            "groceries.updateRecurring",
+            input: Input(recurringGroceryId: recurring.id, recurringVersion: recurring.version,
+                         groceryId: grocery.id, groceryVersion: grocery.version,
+                         data: Data(recurrenceRule: repeats.rule, recurrenceInterval: repeats.interval)),
+            as: Ignored.self
+        )
+    }
+
+    /// Stops a line repeating, keeping the line (as the text given) on the list.
+    func detachRecurring(_ recurring: RecurringGrocery, of grocery: Grocery, raw: String, storeId: String?) async throws {
+        struct Input: Encodable, Sendable {
+            let recurringGroceryId: String; let recurringVersion: Int
+            let groceryId: String; let groceryVersion: Int; let raw: String; let storeId: String?
+        }
+        _ = try await client.mutation(
+            "groceries.detachRecurring",
+            input: Input(recurringGroceryId: recurring.id, recurringVersion: recurring.version,
+                         groceryId: grocery.id, groceryVersion: grocery.version, raw: raw, storeId: storeId),
+            as: Ignored.self
+        )
+    }
+
     struct NewGrocery: Encodable, Sendable {
         var id: String = UUID().uuidString.lowercased()
         var name: String?
