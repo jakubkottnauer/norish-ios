@@ -14,7 +14,8 @@ import Observation
 /// foods and can split a line, which a reminder's free text should not set off.
 ///
 /// It runs while the app is open: on launch, on each change to the list, and on each change to
-/// Reminders.
+/// Reminders. In the background the system wakes the app now and then to run a pass
+/// (`BackgroundRefresh`).
 @Observable
 final class RemindersSync {
     enum Status: Equatable {
@@ -50,6 +51,10 @@ final class RemindersSync {
     private var pending: Task<Void, Never>?
     private var observer: NSObjectProtocol?
 
+    /// The newest sync, so a background wake-up reuses the open app's rather than starting a
+    /// second one over the same list.
+    private(set) static weak var current: RemindersSync?
+
     private enum Keys {
         static let enabled = "reminders.enabled"
         static let listID = "reminders.listID"
@@ -67,6 +72,7 @@ final class RemindersSync {
             MainActor.assumeIsolated { self?.schedule() }
         }
         if isEnabled { schedule() }
+        Self.current = self
     }
 
     var hasAccess: Bool { EKEventStore.authorizationStatus(for: .reminder) == .fullAccess }
@@ -100,6 +106,7 @@ final class RemindersSync {
         isEnabled = false
         pending?.cancel()
         status = .off
+        BackgroundRefresh.cancel()
     }
 
     func choose(_ id: String) {
@@ -149,6 +156,15 @@ final class RemindersSync {
             guard !Task.isCancelled else { return }
             Task { await self.sync() }
         }
+    }
+
+    /// Reads the list again and runs a pass now, returning when it is done: for a background
+    /// wake-up, which has only seconds.
+    func refresh() async {
+        guard isEnabled else { return }
+        pending?.cancel()
+        await groceries.load()
+        await sync()
     }
 
     private func sync() async {

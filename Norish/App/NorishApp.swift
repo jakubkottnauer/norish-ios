@@ -17,6 +17,9 @@ struct NorishApp: App {
                 .task { await DebugLaunch.signInIfAsked(session) }
                 #endif
         }
+        .backgroundTask(.appRefresh(BackgroundRefresh.reminders)) {
+            await BackgroundRefresh.syncReminders()
+        }
     }
 }
 

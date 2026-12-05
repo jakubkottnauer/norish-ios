@@ -37,7 +37,12 @@ suggestions from recipes, put on the list), household (members, join code, join,
 make admin), sign-in
 (password, API key, OIDC/OAuth providers).
 
-Not yet covered: managing stores (create, rename, reorder); correcting an ingredient's nutrition; catalogue search when adding to the pantry. Update
+iOS-only, with no web counterpart: cook timers as Live Activities (Lock Screen, Dynamic Island),
+widgets (today's meals, groceries to buy), App Shortcuts / Siri (add to groceries, today's meals,
+open a recipe, the groceries or the plan), recipes in Spotlight, `norish://` links (`recipe/<id>`,
+`groceries`, `plan`), and Reminders sync in the background (`BGAppRefreshTask`).
+
+Not yet covered: managing stores (create, rename, reorder); correcting an ingredient's nutrition; catalogue search when adding to the pantry; ticking groceries off in the widget. Update
 this list as features land.
 
 Deliberately left to the web: admin settings, the ingredient catalogue, CalDAV setup.
@@ -48,8 +53,12 @@ Deliberately left to the web: admin settings, the ingredient catalogue, CalDAV s
 - Tests: the same with `test` instead of `build`. The test run shuts the simulator down;
   `SKIP_BUILD=1 scripts/screenshot.sh <out.png> [tab] [recipe name]` boots, reinstalls signed in
   and launches it again.
-- Debug launch: `SIMCTL_CHILD_NORISH_DEV_TAB` (recipes, groceries, plan, search) and
-  `SIMCTL_CHILD_NORISH_DEV_RECIPE` (a recipe name) with `xcrun simctl launch`.
+- Debug launch: `SIMCTL_CHILD_NORISH_DEV_TAB` (recipes, groceries, plan, search),
+  `SIMCTL_CHILD_NORISH_DEV_RECIPE` (a recipe name) and `SIMCTL_CHILD_NORISH_DEV_TIMER` (minutes:
+  starts a cook timer, so its Live Activity shows) with `xcrun simctl launch`.
+- Targets: `Norish` (the app), `NorishShare` (Share extension, `Share/`), `NorishWidgets` (widgets
+  and the timer's Live Activity, `Widgets/`). `Shared/` is in all three, `Activity/` in the app
+  and the widgets. The extensions read the sign-in from the shared Keychain group.
 - Dev server: a local Norish at `http://localhost:3000`.
 - Git: local only, never push. Never commit the `DEVELOPMENT_TEAM` lines in
   `project.pbxproj` or `NorishIOS.xcodeproj/xcshareddata/`.

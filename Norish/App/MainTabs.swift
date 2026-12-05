@@ -104,6 +104,7 @@ struct MainTabs: View {
                 live?.stop()
                 // The widgets show the list and the plan as the app last saw them.
                 WidgetCenter.shared.reloadAllTimelines()
+                if reminders.isEnabled { BackgroundRefresh.schedule() }
             }
         }
     }
