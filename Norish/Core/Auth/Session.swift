@@ -1,8 +1,8 @@
 import Foundation
 import Observation
 
-/// Who is signed in to which server. The server address lives in UserDefaults; how the app proves
-/// itself (the session cookie, or an API key) lives in the Keychain.
+/// Who is signed in to which server: the server and how the app proves itself (the session
+/// cookie, or an API key) live together in the Keychain, where the Share extension reads them too.
 @Observable
 final class Session {
     enum State: Equatable {
@@ -17,19 +17,34 @@ final class Session {
     }
 
     private enum Keys {
-        static let server = "server"
         static let lastServer = "lastServerAddress"
-        static let credential = "credential"
+        // Where versions before the Share extension kept the sign-in.
+        static let legacyServer = "server"
+        static let legacyCredential = "credential"
     }
 
     init() {
         lastServerAddress = UserDefaults.standard.string(forKey: Keys.lastServer) ?? ""
-        if let text = UserDefaults.standard.string(forKey: Keys.server), let server = URL(string: text),
-           let credential = Keychain.read(Keys.credential, as: Credential.self) {
-            state = .signedIn(server: server, credential: credential)
+        if let stored = SignInStore.load() ?? Self.migrateLegacySignIn() {
+            state = .signedIn(server: stored.server, credential: stored.credential)
         } else {
             state = .signedOut
         }
+    }
+
+    /// Moves a sign-in kept the old way (server in UserDefaults, credential alone in the app's
+    /// own Keychain group) into the shared item, so updating the app does not sign anyone out.
+    private static func migrateLegacySignIn() -> StoredSignIn? {
+        defer {
+            UserDefaults.standard.removeObject(forKey: Keys.legacyServer)
+            Keychain.delete(Keys.legacyCredential)
+        }
+        guard let text = UserDefaults.standard.string(forKey: Keys.legacyServer), let server = URL(string: text),
+              let credential = Keychain.read(Keys.legacyCredential, as: Credential.self)
+        else { return nil }
+        let stored = StoredSignIn(server: server, credential: credential)
+        SignInStore.save(stored)
+        return stored
     }
 
     /// A session for SwiftUI previews and the demo, pointed nowhere real.
@@ -52,8 +67,7 @@ final class Session {
     }
 
     func signIn(server: URL, credential: Credential) {
-        UserDefaults.standard.set(server.absoluteString, forKey: Keys.server)
-        Keychain.write(credential, account: Keys.credential)
+        SignInStore.save(StoredSignIn(server: server, credential: credential))
         state = .signedIn(server: server, credential: credential)
     }
 
@@ -62,8 +76,7 @@ final class Session {
             // Best effort: end the session on the server too, so the cookie stops working there.
             Task.detached { try? await AuthAPI(server: server).signOut(cookie: cookie) }
         }
-        UserDefaults.standard.removeObject(forKey: Keys.server)
-        Keychain.delete(Keys.credential)
+        SignInStore.clear()
         state = .signedOut
     }
 }

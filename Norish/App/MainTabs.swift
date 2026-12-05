@@ -10,6 +10,7 @@ struct MainTabs: View {
     @State private var groceries: GroceriesModel
     @State private var plan: PlanModel
     @State private var chrome = ChromeState()
+    @State private var imports: ImportModel
     @State private var live: LiveSync?
     @Environment(\.scenePhase) private var scenePhase
 
@@ -20,6 +21,7 @@ struct MainTabs: View {
         _library = State(initialValue: library)
         _groceries = State(initialValue: groceries)
         _plan = State(initialValue: plan)
+        _imports = State(initialValue: ImportModel(api: RecipeImportAPI(client: api.client), library: library))
         if let credential = api.client.credential {
             _live = State(initialValue: LiveSync(
                 server: api.client.server, credential: credential,
@@ -55,6 +57,7 @@ struct MainTabs: View {
         .environment(groceries)
         .environment(plan)
         .environment(chrome)
+        .environment(imports)
         .task { await plan.loadWeek() }
         .task { await groceries.load() }
         // Live while the app is on screen; in the background the socket closes, and coming back

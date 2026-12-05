@@ -5,6 +5,7 @@ struct RecipesScreen: View {
     @Environment(Session.self) private var session
     @Namespace private var zoom
     @State private var showingSettings = false
+    @State private var showingImport = false
     @State private var path = NavigationPath()
 
     private let columns = [GridItem(.adaptive(minimum: 160, maximum: 260), spacing: 16, alignment: .top)]
@@ -12,6 +13,7 @@ struct RecipesScreen: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
+                ImportJobsList { path.append(RecipeLink(id: $0)) }
                 switch library.state {
                 case .failed(let message) where library.recipes.isEmpty:
                     ContentUnavailableView {
@@ -37,6 +39,11 @@ struct RecipesScreen: View {
             .navigationTitle("Recipes")
             .tabRoot()
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Import a recipe", systemImage: "plus") { showingImport = true }
+                        .accessibilityIdentifier("import")
+                }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         showingSettings = true
@@ -64,6 +71,7 @@ struct RecipesScreen: View {
                 RecipeDetailView(id: link.id, preview: nil)
             }
             .sheet(isPresented: $showingSettings) { SettingsView() }
+            .sheet(isPresented: $showingImport) { ImportSheet() }
         }
     }
 
