@@ -7,8 +7,12 @@ struct RecipesScreen: View {
     @State private var showingSettings = false
     @State private var showingImport = false
     @State private var path = NavigationPath()
+    @AppStorage("recipeTileSize") private var tileSize = TileSize.large
 
-    private let columns = [GridItem(.adaptive(minimum: 160, maximum: 260), spacing: 16, alignment: .top)]
+    private var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: tileSize.minimumWidth, maximum: tileSize.maximumWidth),
+                  spacing: tileSize.spacing, alignment: .top)]
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -39,6 +43,16 @@ struct RecipesScreen: View {
             .navigationTitle("Recipes")
             .tabRoot()
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu("Tile size", systemImage: tileSize.symbol) {
+                        Picker("Tile size", selection: $tileSize.animation(.snappy)) {
+                            ForEach(TileSize.allCases) { size in
+                                Label(size.label, systemImage: size.symbol).tag(size)
+                            }
+                        }
+                    }
+                    .accessibilityIdentifier("tile-size")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Import a recipe", systemImage: "plus") { showingImport = true }
                         .accessibilityIdentifier("import")
@@ -76,14 +90,16 @@ struct RecipesScreen: View {
     }
 
     private var grid: some View {
-        LazyVGrid(columns: columns, spacing: 22) {
+        LazyVGrid(columns: columns, spacing: tileSize.rowSpacing) {
             if library.state == .loading {
-                ForEach(0..<6, id: \.self) { _ in RecipeCard.Skeleton() }
+                ForEach(0..<6, id: \.self) { _ in RecipeCard.Skeleton(size: tileSize) }
             }
             ForEach(library.recipes) { recipe in
                 NavigationLink(value: recipe) {
-                    RecipeCard(recipe: recipe)
-                        .matchedTransitionSource(id: recipe.id, in: zoom) { $0.clipShape(.rect(cornerRadius: 24)) }
+                    RecipeCard(recipe: recipe, size: tileSize)
+                        .matchedTransitionSource(id: recipe.id, in: zoom) {
+                            $0.clipShape(.rect(cornerRadius: tileSize.cornerRadius))
+                        }
                 }
                 .buttonStyle(.plain)
                 .task { await library.loadMore(after: recipe) }
@@ -94,6 +110,20 @@ struct RecipesScreen: View {
     }
 }
 
+/// How big the recipe cards are: large shows two across on a phone, compact three, with less text.
+enum TileSize: String, CaseIterable, Identifiable {
+    case large, compact
+
+    var id: Self { self }
+    var label: LocalizedStringKey { self == .large ? "Large" : "Compact" }
+    var symbol: String { self == .large ? "square.grid.2x2" : "square.grid.3x3" }
+    var minimumWidth: CGFloat { self == .large ? 160 : 100 }
+    var maximumWidth: CGFloat { self == .large ? 260 : 170 }
+    var spacing: CGFloat { self == .large ? 16 : 10 }
+    var rowSpacing: CGFloat { self == .large ? 22 : 14 }
+    var cornerRadius: CGFloat { self == .large ? 24 : 16 }
+}
+
 /// Opens a recipe known only by id (from the plan or a grocery line).
 struct RecipeLink: Hashable {
     let id: String
@@ -101,10 +131,13 @@ struct RecipeLink: Hashable {
 
 struct RecipeCard: View {
     let recipe: RecipeSummary
+    var size = TileSize.large
     @Environment(Session.self) private var session
 
+    private var compact: Bool { size == .compact }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: compact ? 5 : 8) {
             Color.clear
                 .aspectRatio(4 / 5, contentMode: .fit)
                 .overlay {
@@ -112,40 +145,43 @@ struct RecipeCard: View {
                         RecipePlaceholder(name: recipe.name)
                     }
                 }
-                .clipShape(.rect(cornerRadius: 24))
+                .clipShape(.rect(cornerRadius: size.cornerRadius))
                 .overlay(alignment: .bottomLeading) {
                     if let minutes = recipe.minutes, minutes > 0 {
                         Label(DurationFormat.minutes(minutes), systemImage: "clock")
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
+                            .font((compact ? Font.caption2 : .caption).weight(.semibold))
+                            .labelStyle(.titleAndIcon)
+                            .padding(.horizontal, compact ? 7 : 10)
+                            .padding(.vertical, compact ? 4 : 6)
                             .glassEffect(.regular, in: .capsule)
-                            .padding(10)
+                            .padding(compact ? 6 : 10)
                     }
                 }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(recipe.name)
-                    .font(.system(.headline, design: .serif))
+                    .font(.system(compact ? .subheadline : .headline, design: .serif).weight(compact ? .semibold : .regular))
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
-                if let tag = recipe.tags.first {
+                if !compact, let tag = recipe.tags.first {
                     Text(tag.name.capitalized)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
             }
-            .padding(.horizontal, 4)
+            .padding(.horizontal, compact ? 2 : 4)
         }
         .contentShape(.rect)
         .accessibilityElement(children: .combine)
     }
 
     struct Skeleton: View {
+        var size = TileSize.large
+
         var body: some View {
             VStack(alignment: .leading, spacing: 8) {
-                RoundedRectangle(cornerRadius: 24).fill(.quaternary).aspectRatio(4 / 5, contentMode: .fit)
-                RoundedRectangle(cornerRadius: 6).fill(.quaternary).frame(width: 120, height: 14)
+                RoundedRectangle(cornerRadius: size.cornerRadius).fill(.quaternary).aspectRatio(4 / 5, contentMode: .fit)
+                RoundedRectangle(cornerRadius: 6).fill(.quaternary).frame(width: size == .large ? 120 : 70, height: 14)
             }
             .redacted(reason: .placeholder)
         }
