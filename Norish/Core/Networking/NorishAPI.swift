@@ -16,14 +16,25 @@ struct NorishAPI: Sendable {
         var sortMode: String?
         var minRating: Int?
         var maxCookingTime: Int?
+        var type = "recipes"
+        var favoritesOnly: Bool?
+        var pantryOnly: Bool?
     }
 
+    /// The library's recipes (`library.list`, recipes only), which can also narrow to favourites
+    /// and to what the pantry covers.
     func recipes(
         search: String? = nil, filter: RecipeFilter = RecipeFilter(), cursor: Int? = nil, limit: Int = 40
     ) async throws -> RecipePage {
+        struct Page: Decodable, Sendable {
+            struct Item: Decodable, Sendable { let kind: String; let recipe: RecipeSummary? }
+            let items: [Item]
+            let total: Int
+            let nextCursor: Int?
+        }
         let search = search?.trimmingCharacters(in: .whitespaces)
-        return try await client.query(
-            "recipes.list",
+        let page: Page = try await client.query(
+            "library.list",
             input: RecipeListInput(
                 cursor: cursor, limit: limit, search: search?.isEmpty == false ? search : nil,
                 categories: filter.category.map { [$0] },
@@ -32,9 +43,56 @@ struct NorishAPI: Sendable {
                 filterMode: filter.tags.count > 1 ? "AND" : nil,
                 sortMode: filter.sort.rawValue,
                 minRating: filter.minRating,
-                maxCookingTime: filter.maxMinutes
+                maxCookingTime: filter.maxMinutes,
+                favoritesOnly: filter.favoritesOnly ? true : nil,
+                pantryOnly: filter.pantryOnly ? true : nil
             )
         )
+        return RecipePage(recipes: page.items.compactMap(\.recipe), total: page.total, nextCursor: page.nextCursor)
+    }
+
+    // MARK: Favourites and ratings
+
+    func favoriteIDs() async throws -> Set<String> {
+        struct Output: Decodable, Sendable { let favoriteIds: [String] }
+        let output: Output = try await client.query("favorites.list")
+        return Set(output.favoriteIds)
+    }
+
+    func setFavorite(_ recipeId: String, _ isFavorite: Bool) async throws {
+        struct Input: Encodable, Sendable { let recipeId: String; let isFavorite: Bool }
+        _ = try await client.mutation(
+            "favorites.toggle", input: Input(recipeId: recipeId, isFavorite: isFavorite), as: Ignored.self
+        )
+    }
+
+    struct Ratings: Sendable, Equatable {
+        var mine: Int?
+        var average: Double?
+        var count: Int
+    }
+
+    func ratings(of recipeId: String) async throws -> Ratings {
+        struct Input: Encodable, Sendable { let recipeId: String }
+        struct Mine: Decodable, Sendable { let userRating: Int? }
+        struct Average: Decodable, Sendable { let averageRating: Double?; let ratingCount: Int }
+        let m: Mine = try await client.query("ratings.getUserRating", input: Input(recipeId: recipeId))
+        let a: Average = try await client.query("ratings.getAverage", input: Input(recipeId: recipeId))
+        return Ratings(mine: m.userRating, average: a.averageRating, count: a.ratingCount)
+    }
+
+    /// Rates the recipe 1 to 5, or clears the rating with nil.
+    func rate(_ recipeId: String, _ rating: Int?) async throws {
+        struct Input: Encodable, Sendable {
+            let recipeId: String; let rating: Int?
+            func encode(to encoder: Encoder) throws {
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(recipeId, forKey: .recipeId)
+                try c.encode(rating, forKey: .rating)  // null clears it
+            }
+            enum CodingKeys: String, CodingKey { case recipeId, rating }
+        }
+        _ = try await client.mutation("ratings.rate", input: Input(recipeId: recipeId, rating: rating), as: Ignored.self)
     }
 
     /// What browsing offers: the categories in use, each with a photo, and the most used tags.

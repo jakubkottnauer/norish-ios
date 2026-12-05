@@ -135,6 +135,7 @@ private struct CategoryChips: View {
                 GlassEffectContainer(spacing: 8) {
                     HStack(spacing: 8) {
                         chip(nil, title: String(localized: "All"), image: nil)
+                        favoritesChip
                         ForEach(library.categories, id: \.name) { category in
                             chip(category.name, title: category.name, image: category.image)
                         }
@@ -148,10 +149,33 @@ private struct CategoryChips: View {
         }
     }
 
-    private func chip(_ category: String?, title: String, image: String?) -> some View {
-        let selected = library.filter.category == category
+    private var favoritesChip: some View {
+        let selected = library.filter.favoritesOnly
         return Button {
-            withAnimation(.snappy) { library.filter.category = category }
+            withAnimation(.snappy) { library.filter.favoritesOnly.toggle() }
+        } label: {
+            Label("Favorites", systemImage: selected ? "heart.fill" : "heart")
+                .font(.subheadline.weight(selected ? .semibold : .medium))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 6)
+                .foregroundStyle(selected ? Color.white : Color.primary)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(selected ? .regular.tint(.pink).interactive() : .regular.interactive(), in: .capsule)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        .accessibilityIdentifier("category-favorites")
+    }
+
+    private func chip(_ category: String?, title: String, image: String?) -> some View {
+        // "All" undoes Favorites too; a category combines with it.
+        let selected = category == nil
+            ? library.filter.category == nil && !library.filter.favoritesOnly
+            : library.filter.category == category
+        return Button {
+            withAnimation(.snappy) {
+                library.filter.category = category
+                if category == nil { library.filter.favoritesOnly = false }
+            }
         } label: {
             HStack(spacing: 7) {
                 if let url = session.server.flatMap({ ServerAddress.resolve(image, against: $0) }) {
@@ -208,6 +232,9 @@ private struct FilterMenu: View {
                 Label("Rating", systemImage: "star")
                 Text(library.filter.minRating.map { String(localized: "\($0)+ stars") } ?? String(localized: "Any rating"))
             }
+            Toggle(isOn: $library.filter.pantryOnly) {
+                Label("Cookable from pantry", systemImage: "cabinet")
+            }
             if !library.popularTags.isEmpty {
                 Menu {
                     ForEach(library.popularTags, id: \.self) { tag in
@@ -232,6 +259,7 @@ private struct FilterMenu: View {
                     library.filter.tags = []
                     library.filter.maxMinutes = nil
                     library.filter.minRating = nil
+                    library.filter.pantryOnly = false
                 }
             }
         } label: {
@@ -265,6 +293,7 @@ struct RecipeCard: View {
     let recipe: RecipeSummary
     var size = TileSize.large
     @Environment(Session.self) private var session
+    @Environment(LibraryModel.self) private var library
 
     private var compact: Bool { size == .compact }
 
@@ -287,6 +316,17 @@ struct RecipeCard: View {
                             .padding(.vertical, compact ? 4 : 6)
                             .glassEffect(.regular, in: .capsule)
                             .padding(compact ? 6 : 10)
+                    }
+                }
+                .overlay(alignment: .topTrailing) {
+                    if library.isFavorite(recipe.id) {
+                        Image(systemName: "heart.fill")
+                            .font(compact ? .caption2 : .caption)
+                            .foregroundStyle(.pink)
+                            .padding(compact ? 5 : 7)
+                            .glassEffect(.regular, in: .circle)
+                            .padding(compact ? 6 : 10)
+                            .accessibilityLabel("Favorite")
                     }
                 }
 

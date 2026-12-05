@@ -26,10 +26,15 @@ struct RecipeFilter: Equatable, Sendable {
     var sort = Sort.dateDesc
     var maxMinutes: Int?
     var minRating: Int?
+    var favoritesOnly = false
+    /// Only what the pantry covers every food of.
+    var pantryOnly = false
 
-    /// Narrowing beyond the category, which the chips show by themselves.
-    var refinements: Int { tags.count + (maxMinutes == nil ? 0 : 1) + (minRating == nil ? 0 : 1) }
-    var isNarrowed: Bool { category != nil || refinements > 0 }
+    /// Narrowing beyond the chips (category, favourites), which show themselves.
+    var refinements: Int {
+        tags.count + (maxMinutes == nil ? 0 : 1) + (minRating == nil ? 0 : 1) + (pantryOnly ? 1 : 0)
+    }
+    var isNarrowed: Bool { category != nil || favoritesOnly || refinements > 0 }
 }
 
 @Observable
@@ -48,8 +53,24 @@ final class LibraryModel {
     private var isLoadingMore = false
     /// Bumped when another device changes a recipe, so an open recipe knows to read itself again.
     private(set) var revisions: [String: Int] = [:]
+    /// The recipes this member has hearted.
+    private(set) var favorites: Set<String> = []
 
     init(api: NorishAPI) { self.api = api }
+
+    func isFavorite(_ id: String) -> Bool { favorites.contains(id) }
+
+    /// Hearts or un-hearts at once; puts it back if the server says no.
+    func toggleFavorite(_ id: String) async {
+        let now = !favorites.contains(id)
+        if now { favorites.insert(id) } else { favorites.remove(id) }
+        do {
+            try await api.setFavorite(id, now)
+            if filter.favoritesOnly { await load() }
+        } catch {
+            if now { favorites.remove(id) } else { favorites.insert(id) }
+        }
+    }
 
     func revision(of id: String) -> Int { revisions[id, default: 0] }
     func recipeChanged(_ id: String) { revisions[id, default: 0] += 1 }
@@ -57,10 +78,13 @@ final class LibraryModel {
     func load() async {
         if recipes.isEmpty { state = .loading }
         let filter = self.filter
-        if let discover = try? await api.discover() {
+        async let discover = try? api.discover()
+        async let favorites = try? api.favoriteIDs()
+        if let discover = await discover {
             categories = discover.categories
             popularTags = discover.tags
         }
+        if let favorites = await favorites { self.favorites = favorites }
         do {
             let page = try await api.recipes(filter: filter)
             // A newer filter is loading its own page.

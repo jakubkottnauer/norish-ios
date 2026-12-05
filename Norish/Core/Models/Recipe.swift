@@ -25,7 +25,7 @@ struct RecipeSummary: Decodable, Identifiable, Hashable, Sendable {
     }
 }
 
-/// One page of `recipes.list`.
+/// One page of the library's recipes.
 struct RecipePage: Decodable, Sendable {
     let recipes: [RecipeSummary]
     let total: Int

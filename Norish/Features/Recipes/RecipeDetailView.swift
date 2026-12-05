@@ -104,6 +104,7 @@ struct RecipeDetailView: View {
             facts
                 .padding(.top, 4)
             if let recipe { links(recipe) }
+            if recipe != nil { RatingRow(recipeId: id) }
         }
 
         if let recipe {
@@ -357,6 +358,19 @@ struct RecipeDetailView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            let favorite = library.isFavorite(id)
+            Button {
+                Task { await library.toggleFavorite(id) }
+            } label: {
+                Image(systemName: favorite ? "heart.fill" : "heart")
+                    .foregroundStyle(favorite ? AnyShapeStyle(.pink) : AnyShapeStyle(.primary))
+                    .contentTransition(.symbolEffect(.replace))
+            }
+            .sensoryFeedback(.selection, trigger: favorite)
+            .accessibilityLabel(favorite ? "Remove from favorites" : "Add to favorites")
+            .accessibilityIdentifier("recipe-favorite")
+        }
         ToolbarItem(placement: .topBarTrailing) {
             Button {
                 guard let recipe else { return }
@@ -773,6 +787,62 @@ private struct NoteSheet: View {
             dismiss()
         } catch {
             self.error = error.localizedDescription
+        }
+    }
+}
+
+/// Your stars for the recipe, tap again to clear, and the household's average.
+private struct RatingRow: View {
+    let recipeId: String
+    @Environment(Session.self) private var session
+    @State private var ratings: NorishAPI.Ratings?
+
+    var body: some View {
+        HStack(spacing: 14) {
+            HStack(spacing: 4) {
+                ForEach(1...5, id: \.self) { star in
+                    Button {
+                        rate(ratings?.mine == star ? nil : star)
+                    } label: {
+                        Image(systemName: star <= (ratings?.mine ?? 0) ? "star.fill" : "star")
+                            .font(.title3)
+                            .foregroundStyle(star <= (ratings?.mine ?? 0) ? AnyShapeStyle(.yellow) : AnyShapeStyle(.tertiary))
+                            .contentTransition(.symbolEffect(.replace))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(star) stars")
+                }
+            }
+            .sensoryFeedback(.selection, trigger: ratings?.mine)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Your rating")
+            if let ratings, let average = ratings.average, ratings.count > 0 {
+                Text("\(average, format: .number.precision(.fractionLength(0...1))) average · ^[\(ratings.count) rating](inflect: true)")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else if ratings?.mine == nil {
+                Text("Rate it")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.top, 4)
+        .task { await load() }
+    }
+
+    private func load() async {
+        guard let api = session.api else { return }
+        ratings = try? await api.ratings(of: recipeId)
+    }
+
+    private func rate(_ stars: Int?) {
+        guard let api = session.api else { return }
+        withAnimation(.snappy) { ratings = ratings.map { r in var r = r; r.mine = stars; return r } }
+        Task {
+            try? await api.rate(recipeId, stars)
+            // The server averages in the background.
+            try? await Task.sleep(for: .milliseconds(600))
+            await load()
         }
     }
 }
