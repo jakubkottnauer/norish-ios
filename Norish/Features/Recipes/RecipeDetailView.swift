@@ -8,6 +8,7 @@ struct RecipeDetailView: View {
     @Environment(Session.self) private var session
     @Environment(GroceriesModel.self) private var groceries
     @Environment(ChromeState.self) private var chrome
+    @Environment(LibraryModel.self) private var library
     @State private var recipe: Recipe?
     @State private var error: String?
     @State private var servings: Int?
@@ -36,7 +37,8 @@ struct RecipeDetailView: View {
         .toolbarVisibility(.hidden, for: .tabBar)
         .toolbar { toolbar }
         .safeAreaInset(edge: .bottom) { cookButton }
-        .task { await load() }
+        // Reads again when someone else edits this recipe.
+        .task(id: library.revision(of: id)) { await load() }
         .onAppear { chrome.recipesOpen += 1 }
         .onDisappear { chrome.recipesOpen -= 1 }
         .fullScreenCover(isPresented: $cooking) {

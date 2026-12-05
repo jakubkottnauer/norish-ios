@@ -10,11 +10,22 @@ struct MainTabs: View {
     @State private var groceries: GroceriesModel
     @State private var plan: PlanModel
     @State private var chrome = ChromeState()
+    @State private var live: LiveSync?
+    @Environment(\.scenePhase) private var scenePhase
 
     init(api: NorishAPI) {
-        _library = State(initialValue: LibraryModel(api: api))
-        _groceries = State(initialValue: GroceriesModel(api: api))
-        _plan = State(initialValue: PlanModel(api: api))
+        let library = LibraryModel(api: api)
+        let groceries = GroceriesModel(api: api)
+        let plan = PlanModel(api: api)
+        _library = State(initialValue: library)
+        _groceries = State(initialValue: groceries)
+        _plan = State(initialValue: plan)
+        if let credential = api.client.credential {
+            _live = State(initialValue: LiveSync(
+                server: api.client.server, credential: credential,
+                library: library, groceries: groceries, plan: plan
+            ))
+        }
         #if DEBUG
         if let tab = DebugLaunch.tab { _selection = State(initialValue: tab) }
         #endif
@@ -46,6 +57,11 @@ struct MainTabs: View {
         .environment(chrome)
         .task { await plan.loadWeek() }
         .task { await groceries.load() }
+        // Live while the app is on screen; in the background the socket closes, and coming back
+        // resumes each subscription where it left off.
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { live?.start() } else if phase == .background { live?.stop() }
+        }
     }
 }
 

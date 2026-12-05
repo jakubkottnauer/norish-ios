@@ -6,6 +6,7 @@ import Foundation
 ///   NORISH_DEV_TAB      recipes | groceries | plan | search
 ///   NORISH_DEV_RECIPE   a recipe name to open on the Recipes tab
 ///   NORISH_DEV_COOK     1 to open that recipe's cook mode
+///   NORISH_DEV_PROVIDER 1 to start the server's first OIDC/OAuth sign-in on the welcome screen
 /// With simctl, pass them as SIMCTL_CHILD_<NAME>.
 enum DebugLaunch {
     private static let env = ProcessInfo.processInfo.environment
@@ -22,6 +23,9 @@ enum DebugLaunch {
 
     static var recipeName: String? { env["NORISH_DEV_RECIPE"] }
     static var cook: Bool { env["NORISH_DEV_COOK"] == "1" }
+    /// NORISH_DEV_PROVIDER=1 with NORISH_DEV_SERVER (and no email): start the first browser sign-in.
+    static var providerSignIn: Bool { env["NORISH_DEV_PROVIDER"] == "1" }
+    static var serverAddress: String? { env["NORISH_DEV_SERVER"] }
 
     static func signInIfAsked(_ session: Session) async {
         guard let text = env["NORISH_DEV_SERVER"], let server = ServerAddress.normalize(text),

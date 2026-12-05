@@ -15,6 +15,7 @@ if [ -z "${SKIP_BUILD:-}" ]; then
 fi
 xcrun simctl boot "$DEVICE" 2>/dev/null || true
 xcrun simctl bootstatus "$DEVICE" -b >/dev/null
+xcrun simctl uninstall "$DEVICE" dev.norish.ios 2>/dev/null || true  # signed out, so the dev account signs in
 xcrun simctl install "$DEVICE" build/dd/Build/Products/Debug-iphonesimulator/Norish.app
 xcrun simctl terminate "$DEVICE" dev.norish.ios 2>/dev/null || true
 SIMCTL_CHILD_NORISH_DEV_SERVER=http://localhost:3000 \

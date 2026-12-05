@@ -14,8 +14,13 @@ final class LibraryModel {
     private(set) var state = LoadState.idle
     private var nextCursor: Int?
     private var isLoadingMore = false
+    /// Bumped when another device changes a recipe, so an open recipe knows to read itself again.
+    private(set) var revisions: [String: Int] = [:]
 
     init(api: NorishAPI) { self.api = api }
+
+    func revision(of id: String) -> Int { revisions[id, default: 0] }
+    func recipeChanged(_ id: String) { revisions[id, default: 0] += 1 }
 
     func load() async {
         if recipes.isEmpty { state = .loading }
@@ -92,6 +97,22 @@ final class GroceriesModel {
         } catch {
             await load()
         }
+    }
+
+    /// Rows another device created or changed. A row older than the one held is an echo of a
+    /// change already applied here, and is ignored.
+    func merge(_ rows: [Grocery]) {
+        for row in rows {
+            if let index = items.firstIndex(where: { $0.id == row.id }) {
+                if row.version >= items[index].version { items[index] = row }
+            } else {
+                items.append(row)
+            }
+        }
+    }
+
+    func remove(ids: Set<String>) {
+        items.removeAll { ids.contains($0.id) }
     }
 
     func delete(_ groceries: [Grocery]) async {

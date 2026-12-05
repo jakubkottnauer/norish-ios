@@ -13,14 +13,20 @@ struct LiveServerTests {
         get async { (try? await AuthAPI(server: server).health()) != nil }
     }
 
+    /// One sign-in for every live test: Norish rate-limits sign-ins.
+    private static var shared: NorishAPI?
+
     func api() async throws -> NorishAPI {
+        if let shared = Self.shared { return shared }
         let script = try String(contentsOf: URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().appending(path: "scripts/dev-server.sh"), encoding: .utf8)
         func value(_ name: String) -> String {
             script.firstMatch(of: try! Regex("\(name)=\"([^\"]+)\""))!.output[1].substring.map(String.init)!
         }
         let cookie = try await AuthAPI(server: Self.server).signIn(email: value("TEST_EMAIL"), password: value("TEST_PASSWORD"))
-        return NorishAPI(client: TRPCClient(server: Self.server, credential: .sessionCookie(cookie)))
+        let api = NorishAPI(client: TRPCClient(server: Self.server, credential: .sessionCookie(cookie)))
+        Self.shared = api
+        return api
     }
 
     @Test func signsInAndReadsRecipes() async throws {
