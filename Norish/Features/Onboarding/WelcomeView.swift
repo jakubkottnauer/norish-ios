@@ -19,6 +19,7 @@ struct WelcomeView: View {
     @State private var apiKey = ""
     @State private var serverVersion: String?
     @State private var providers: AuthProviders?
+    @State private var unreachable = false
     @State private var isWorking = false
     @State private var error: String?
     @FocusState private var focus: Field?
@@ -88,7 +89,13 @@ struct WelcomeView: View {
                         .focused($focus, equals: .server)
                         .submitLabel(.next)
                         .onSubmit { focus = method == .password ? .email : .apiKey }
-                        .onChange(of: address) { serverVersion = nil; providers = nil }
+                        .onChange(of: address) { serverVersion = nil; providers = nil; unreachable = false }
+                    if unreachable && serverVersion == nil {
+                        Label("Can't reach this server yet. Check the address, your network, and Local Network access in Settings.", systemImage: "wifi.exclamationmark")
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                            .transition(.opacity)
+                    }
                     if let serverVersion {
                         Label("Norish \(serverVersion)", systemImage: "checkmark.seal.fill")
                             .font(.footnote)
@@ -126,6 +133,7 @@ struct WelcomeView: View {
         }
         .animation(.snappy, value: error)
         .animation(.snappy, value: serverVersion)
+        .animation(.snappy, value: unreachable)
         .animation(.snappy, value: providers)
     }
 
@@ -223,14 +231,27 @@ struct WelcomeView: View {
     }
 
     /// Once the address stops changing, checks it is a Norish server and reads its sign-in methods.
+    ///
+    /// Keeps trying until it gets an answer: the first request to a server on the local network fails
+    /// while iOS asks for Local Network access, and a phone may join the right network later.
     private func discover() async {
         guard let server = ServerAddress.normalize(address) else { return }
         try? await Task.sleep(for: .milliseconds(500))
-        guard !Task.isCancelled else { return }
         let auth = AuthAPI(server: server)
-        guard let health = try? await auth.health() else { return }
-        serverVersion = health.version
-        providers = try? await auth.providers()
+        var attempt = 0
+        while !Task.isCancelled {
+            if serverVersion == nil, let health = try? await auth.health() {
+                serverVersion = health.version
+                unreachable = false
+            }
+            if serverVersion != nil, let found = try? await auth.providers() {
+                providers = found
+                return
+            }
+            attempt += 1
+            if attempt >= 2 { unreachable = true }
+            try? await Task.sleep(for: .seconds(min(10, attempt * 2)))
+        }
     }
 
     private func signIn(with provider: AuthProviders.Provider) {
