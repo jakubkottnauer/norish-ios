@@ -1,0 +1,54 @@
+# Norish iOS
+
+A native SwiftUI (Liquid Glass) client for [Norish](https://github.com/norish-recipes/norish),
+the self-hosted household recipe app. It talks to a Norish server's tRPC API (superjson) and
+its realtime subscriptions. The server source lives in a separate checkout at `~/git/norish`.
+
+## Upstream baseline
+
+The app is at parity with this upstream commit. Update it whenever a parity pass lands.
+
+| | |
+|---|---|
+| Upstream repo | `~/git/norish` (`norish-recipes/norish`), branch `main` |
+| Baseline commit | `5d6d12bd41d49855c1a37b7dd27080fcafd98472` (2026-12-01, "docs: privacy policy page") |
+| Upstream version | `v0.27.0-beta` |
+
+### Bringing the app up to par
+
+1. In `~/git/norish`: `git fetch` and then
+   `git log --oneline <baseline>..origin/main -- packages/trpc packages/shared/src/contracts packages/api apps/web/app`
+   to see what changed server-side since the baseline.
+2. Compare the procedures the server offers (`packages/trpc/src/routers/*`) with the ones the
+   app calls: `grep -rhoE '"[a-z]+\.[a-zA-Z]+"' Norish Shared Share | sort -u`.
+3. Check the input/output schemas of changed procedures in
+   `packages/shared/src/contracts/zod/` against the app's `Encodable`/`Decodable` types in
+   `Norish/Core/Networking/NorishAPI.swift` and `Norish/Core/Models/`. A changed schema can
+   break decoding even when no feature is missing.
+4. Implement, verify in the simulator, commit, then update the baseline above and the
+   coverage list below in the same commit.
+
+### Coverage
+
+Covered: recipes (browse by category, favorites, filters, search, detail, import from URL and
+the Share extension, unit conversion, notes, share links, ratings, timers, cook mode), meal plan
+(read, add, move, remove, notes), groceries (list, add, tick, delete, Reminders sync), sign-in
+(password, API key, OIDC/OAuth providers).
+
+Not yet covered: grocery editing, stores and recurring items; import from photos and pasted
+text; cookbooks; recipe editing; pantry; household members and join codes; nutrition. Update
+this list as features land.
+
+Deliberately left to the web: admin settings, the ingredient catalogue, CalDAV setup.
+
+## Working here
+
+- Build: `xcodebuild -project NorishIOS.xcodeproj -scheme Norish -destination "platform=iOS Simulator,name=iPhone 18 Pro" -derivedDataPath build/dd build`
+- Tests: the same with `test` instead of `build`. The test run shuts the simulator down;
+  `SKIP_BUILD=1 scripts/screenshot.sh <out.png> [tab] [recipe name]` boots, reinstalls signed in
+  and launches it again.
+- Debug launch: `SIMCTL_CHILD_NORISH_DEV_TAB` (recipes, groceries, plan, search) and
+  `SIMCTL_CHILD_NORISH_DEV_RECIPE` (a recipe name) with `xcrun simctl launch`.
+- Dev server: a local Norish at `http://localhost:3000`.
+- Git: local only, never push. Never commit the `DEVELOPMENT_TEAM` lines in
+  `project.pbxproj` or `NorishIOS.xcodeproj/xcshareddata/`.
