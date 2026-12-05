@@ -188,6 +188,45 @@ struct NorishAPI: Sendable {
 
     // MARK: Plan
 
+    /// Puts a recipe, or a note when `recipeId` is nil, on a day and slot.
+    func plan(recipeId: String?, title: String? = nil, on day: Date, slot: PlannedItem.Slot) async throws {
+        struct Input: Encodable, Sendable {
+            let date: String; let slot: PlannedItem.Slot; let itemType: String
+            let recipeId: String?; let title: String?
+        }
+        _ = try await client.mutation(
+            "calendar.createItem",
+            input: Input(date: DayKey.string(day), slot: slot, itemType: recipeId == nil ? "note" : "recipe",
+                         recipeId: recipeId, title: title),
+            as: Ignored.self
+        )
+    }
+
+    func move(_ item: PlannedItem, to day: Date, slot: PlannedItem.Slot) async throws {
+        struct Input: Encodable, Sendable {
+            let itemId: String; let version: Int; let targetDate: String; let targetSlot: PlannedItem.Slot
+        }
+        _ = try await client.mutation(
+            "calendar.moveItem",
+            input: Input(itemId: item.id, version: item.version, targetDate: DayKey.string(day), targetSlot: slot),
+            as: Ignored.self
+        )
+    }
+
+    func rename(_ item: PlannedItem, to title: String) async throws {
+        struct Input: Encodable, Sendable { let itemId: String; let version: Int; let title: String }
+        _ = try await client.mutation(
+            "calendar.editItem", input: Input(itemId: item.id, version: item.version, title: title), as: Ignored.self
+        )
+    }
+
+    func remove(_ item: PlannedItem) async throws {
+        struct Input: Encodable, Sendable { let itemId: String; let version: Int }
+        _ = try await client.mutation(
+            "calendar.deleteItem", input: Input(itemId: item.id, version: item.version), as: Ignored.self
+        )
+    }
+
     func plannedItems(from start: Date, to end: Date) async throws -> [PlannedItem] {
         struct Input: Encodable, Sendable { let startISO: String; let endISO: String }
         return try await client.query(

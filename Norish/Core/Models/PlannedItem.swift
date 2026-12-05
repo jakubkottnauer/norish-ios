@@ -12,11 +12,14 @@ struct PlannedItem: Decodable, Identifiable, Hashable, Sendable {
     let recipeName: String?
     let recipeImage: String?
     let servings: Int?
+    let version: Int
 
     var displayTitle: String { recipeName ?? title ?? "" }
     var isRecipe: Bool { itemType == "recipe" && recipeId != nil }
 
-    enum Slot: String, Decodable, CaseIterable, Sendable, Comparable {
+    enum Slot: String, Codable, CaseIterable, Identifiable, Sendable, Comparable {
+        var id: String { rawValue }
+
         case breakfast = "Breakfast", lunch = "Lunch", dinner = "Dinner", snack = "Snack"
 
         var label: LocalizedStringResource {

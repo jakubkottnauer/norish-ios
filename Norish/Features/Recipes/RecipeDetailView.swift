@@ -8,6 +8,7 @@ struct RecipeDetailView: View {
 
     @Environment(Session.self) private var session
     @State private var sharing = false
+    @State private var planning = false
     @Environment(GroceriesModel.self) private var groceries
     @Environment(ChromeState.self) private var chrome
     @Environment(LibraryModel.self) private var library
@@ -398,6 +399,8 @@ struct RecipeDetailView: View {
             } label: {
                 Label("Start a timer", systemImage: "timer")
             }
+            Button("Add to plan", systemImage: "calendar.badge.plus") { planning = true }
+                .accessibilityIdentifier("recipe-plan")
             Divider()
             Button("Share with friends", systemImage: "square.and.arrow.up") { sharing = true }
                 .accessibilityIdentifier("recipe-share")
@@ -415,6 +418,7 @@ struct RecipeDetailView: View {
         .accessibilityLabel("More")
         .accessibilityIdentifier("recipe-more")
         .sheet(isPresented: $sharing) { ShareRecipeSheet(recipe: recipe) }
+        .sheet(isPresented: $planning) { AddToPlanSheet(recipeId: recipe.id, name: recipe.name) }
     }
 
     /// Switches the household's copy of the recipe to metric or US measurements. The server works

@@ -229,6 +229,38 @@ final class PlanModel {
         return items.filter { $0.date == key }.sorted { ($0.slot, $0.sortOrder) < ($1.slot, $1.sortOrder) }
     }
 
+    /// The last thing the plan couldn't do, shown until the next change.
+    var problem: String?
+
+    func add(recipeId: String?, title: String? = nil, on day: Date, slot: PlannedItem.Slot) async {
+        await change { try await $0.plan(recipeId: recipeId, title: title, on: day, slot: slot) }
+    }
+
+    func move(_ item: PlannedItem, to day: Date, slot: PlannedItem.Slot) async {
+        guard DayKey.string(day) != item.date || slot != item.slot else { return }
+        await change { try await $0.move(item, to: day, slot: slot) }
+    }
+
+    func rename(_ item: PlannedItem, to title: String) async {
+        await change { try await $0.rename(item, to: title) }
+    }
+
+    func remove(_ item: PlannedItem) async {
+        items.removeAll { $0.id == item.id }
+        await change { try await $0.remove(item) }
+    }
+
+    /// Writes, then reads the plan again: the server orders the slot and bumps versions.
+    private func change(_ write: (NorishAPI) async throws -> Void) async {
+        problem = nil
+        do {
+            try await write(api)
+        } catch {
+            problem = error.localizedDescription
+        }
+        await loadWeek()
+    }
+
     /// Today and the thirteen days after it.
     func loadWeek() async {
         let calendar = Calendar.current
